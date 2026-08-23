@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -6,7 +8,18 @@ import { Breadcrumb } from "@/components/guide/Breadcrumb";
 import { ArticleMarkdown } from "@/components/guide/ArticleMarkdown";
 import { articleCategoryLabel } from "@/lib/guide/articleCategories";
 
+// ⚠️ 下の revalidate と必ず同じ値にする（`export const revalidate` はリテラルしか
+// 書けず定数を参照できないため二重管理）。ISR を成立させるには「generateStaticParams」
+// と「unstable_cache」の両方が要る（supabase-js は fetch に AbortSignal を渡すため
+// Next の fetch キャッシュに乗らない）。実測経過は app/organizations/[id]/page.tsx 参照。
+const PAGE_REVALIDATE_SECONDS = 3600;
 export const revalidate = 3600;
+
+// 空配列を返すのは意図的：ビルド時には1件も事前生成せず、dynamicParams の既定（true）
+// により初回アクセスで生成する。
+export async function generateStaticParams(): Promise<{ slug: string }[]> {
+  return [];
+}
 
 type GuideArticleRow = {
   slug: string;
@@ -15,17 +28,33 @@ type GuideArticleRow = {
   category: string;
   body_markdown: string;
   hero_image_url: string | null;
+  keywords: string[] | null;
 };
 
-async function getPublishedArticle(slug: string): Promise<GuideArticleRow | null> {
-  const { data } = await supabase
+/**
+ * 🚨 取得に失敗したときは必ず投げる。maybeSingle() は「0件」を
+ * data:null, error:null に畳んでくれるので、ここに来る error は本物の取得失敗のみ。
+ * null に畳むと一過性の障害（接続断・タイムアウト等）が3600秒キャッシュに固定され、
+ * 実在する記事が最大1時間404を返し続ける。
+ */
+const loadArticleFromDatabase = async (slug: string): Promise<GuideArticleRow | null> => {
+  const { data, error } = await supabase
     .from("guide_articles")
-    .select("slug, title, meta_description, category, body_markdown, hero_image_url")
+    .select("slug, title, meta_description, category, body_markdown, hero_image_url, keywords")
     .eq("slug", slug)
     .eq("status", "published")
     .maybeSingle();
+  if (error) throw new Error(`guide_articles fetch failed: ${error.code}`);
   return (data as GuideArticleRow | null) ?? null;
-}
+};
+
+// generateMetadata と本体レンダリングの両方から使うためリクエスト単位でもメモ化する。
+const getPublishedArticle = cache((slug: string) =>
+  unstable_cache(() => loadArticleFromDatabase(slug), ["guide-article", slug], {
+    revalidate: PAGE_REVALIDATE_SECONDS,
+    tags: [`guide-article:${slug}`],
+  })()
+);
 
 export async function generateMetadata({
   params,
@@ -42,6 +71,7 @@ export async function generateMetadata({
   return {
     title,
     description: article.meta_description,
+    keywords: article.keywords && article.keywords.length > 0 ? article.keywords : undefined,
     openGraph: {
       type: "article",
       url,

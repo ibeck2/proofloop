@@ -191,24 +191,37 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         priority: 0.7,
       }));
 
-      const { data: articles, error: articlesError } = await supabase
-        .from("guide_articles")
-        .select("slug, published_at")
-        .eq("status", "published");
+      // organizations と同じ理由（PostgRESTの1,000行上限）でページングする。
+      // 量産記事の運用が前提のため、ここも1,000件で暗黙に打ち切られると気づけない。
+      const articles: Array<{ slug: string; published_at: string | null }> = [];
 
-      if (articlesError) {
-        console.error("sitemap: guide_articles fetch failed", articlesError);
-      } else {
-        articlePages = (articles ?? []).map((a: { slug: string; published_at: string | null }) => ({
-          url: `${SITE_URL}/guide/${a.slug}`,
-          lastModified: new Date(a.published_at ?? new Date()),
-          changeFrequency: "monthly" as const,
-          priority: 0.7,
-        }));
+      for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
+        const { data, error } = await supabase
+          .from("guide_articles")
+          .select("slug, published_at")
+          .eq("status", "published")
+          .order("published_at", { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+
+        if (error) {
+          console.error("sitemap: guide_articles fetch failed", error);
+          break;
+        }
+
+        const page = data ?? [];
+        articles.push(...page);
+        if (page.length < PAGE_SIZE) break;
       }
+
+      articlePages = articles.map((a) => ({
+        url: `${SITE_URL}/guide/${a.slug}`,
+        lastModified: new Date(a.published_at ?? new Date()),
+        changeFrequency: "monthly" as const,
+        priority: 0.7,
+      }));
     } catch {
       // 取得失敗時は静的ページのみ返す
-      console.error("sitemap: organizations fetch failed");
+      console.error("sitemap: organizations または guide_articles の取得に失敗しました");
     }
   } else {
     console.warn("sitemap: Supabase env not set — 静的ページのみ生成します");

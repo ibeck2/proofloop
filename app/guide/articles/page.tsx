@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -5,6 +6,10 @@ import { SITE_URL } from "@/lib/site-url";
 import { Breadcrumb } from "@/components/guide/Breadcrumb";
 import { articleCategoryLabel } from "@/lib/guide/articleCategories";
 
+// generateStaticParams が無くとも、unstable_cache で結果そのものをキャッシュに
+// 載せなければ supabase-js の fetch は Next のキャッシュに乗らず、このページも
+// フルルートキャッシュに乗らない（app/organizations/[id]/page.tsx の実測経過を参照）。
+const PAGE_REVALIDATE_SECONDS = 3600;
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
@@ -21,14 +26,24 @@ type GuideArticleListRow = {
   hero_image_url: string | null;
 };
 
-async function getPublishedArticles(): Promise<GuideArticleListRow[]> {
-  const { data } = await supabase
+/**
+ * 🚨 取得に失敗したときは必ず投げる。null/[]に畳むと、一過性の障害を
+ * 「まだ公開されている記事はありません」という誤った表示として3600秒キャッシュしてしまう。
+ */
+const loadArticlesFromDatabase = async (): Promise<GuideArticleListRow[]> => {
+  const { data, error } = await supabase
     .from("guide_articles")
     .select("slug, title, meta_description, category, hero_image_url")
     .eq("status", "published")
     .order("published_at", { ascending: false });
+  if (error) throw new Error(`guide_articles fetch failed: ${error.code}`);
   return (data as GuideArticleListRow[] | null) ?? [];
-}
+};
+
+const getPublishedArticles = unstable_cache(loadArticlesFromDatabase, ["guide-articles-index"], {
+  revalidate: PAGE_REVALIDATE_SECONDS,
+  tags: ["guide-articles-index"],
+});
 
 export default async function GuideArticlesIndexPage() {
   const articles = await getPublishedArticles();
