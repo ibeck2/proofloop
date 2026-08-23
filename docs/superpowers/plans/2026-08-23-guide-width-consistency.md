@@ -85,7 +85,7 @@
   );
 ```
 
-変更後（構造のみを示す。`...`の中身は一切変更しない — 既存のJSXをそのまま`<div className="mx-auto max-w-3xl">`の内側に移動するだけ）:
+変更後（構造のみを示す。`...`の中身は一切変更しない — 既存のJSXをそのまま`<div className="max-w-3xl">`の内側に移動するだけ）:
 
 ```tsx
   return (
@@ -108,7 +108,7 @@
           dangerouslySetInnerHTML={{ __html: JSON.stringify(appJsonLd) }}
         />
 
-        <div className="mx-auto max-w-3xl">
+        <div className="max-w-3xl">
           <h1 className="font-mincho text-3xl font-bold text-ink sm:text-4xl">
             GPA計算機｜大学別の換算方式に対応
           </h1>
@@ -147,7 +147,7 @@
 
 具体的な変更点は2つだけ:
 1. `<main>`の`className`を`"mx-auto w-full max-w-3xl px-6 py-12 md:py-20"`から`"mx-auto w-full max-w-[1200px] px-6 py-12 md:py-20"`に変更する（`max-w-3xl` → `max-w-[1200px]`のみの差分、他のクラスは変えない）。
-2. `<h1>`から4つ目の`<section>`（関連ページ）の閉じタグまで（現ファイルの112〜246行目に相当する範囲全体）を、新しく追加する`<div className="mx-auto max-w-3xl">`で1つに包む。この`<div>`は`<Breadcrumb>`・2つの`<script>`タグより後、`</main>`より前に置く。中身のJSX・テキスト・propsは一切変更しない。
+2. `<h1>`から4つ目の`<section>`（関連ページ）の閉じタグまで（現ファイルの112〜246行目に相当する範囲全体）を、新しく追加する`<div className="max-w-3xl">`で1つに包む。この`<div>`は`<Breadcrumb>`・2つの`<script>`タグより後、`</main>`より前に置く。中身のJSX・テキスト・propsは一切変更しない。
 
 **この変更をする理由（Whyコメントは書かない。実装者向けの背景情報のみ）:** `GpaCalculatorClient`の内部フォーム（`大学を選ぶ`のセレクトボックス等）は`w-full`で幅いっぱいに伸びる作りのため、外枠だけ広げてこの`<div>`を追加しないと、セレクトボックスが不自然に横長になる。
 
