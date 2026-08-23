@@ -1160,6 +1160,29 @@ Task 2（`tailwind.config.ts`をCSS変数参照へ切替）の副作用で、**6
 - 管理画面からの下書きプレビュー閲覧機能
 - AI記事生成パイプライン本体（`docs/superpowers/specs/2026-07-24-content-pipeline-design.md`のキーワード選定〜事実チェック。今回作ったのは受け皿と公開UIのみ）
 
+### 最終レビュー対応（2026-08-23・全体レビューのImportant指摘4件を反映）
+`app/organizations/[id]/page.tsx`を参照パターンとする独立レビュー（opus）で、Critical 0件・Important 4件・Minor 12件を検出。Important 4件は即修正しコミット済み。
+- **`/guide/[slug]`・`/guide/articles`がISRとして成立していなかった**：`revalidate`のリテラル指定だけではsupabase-jsのfetchがNextのfetch キャッシュに乗らず実際は`ƒ Dynamic`・`Cache-Control: no-store`だった（`organizations/[id]/page.tsx`が実測済みの同じ罠）。`generateStaticParams`＋`unstable_cache`を追加して解消。`npm run build`で`/guide/[slug]`が`●`（SSG）になったこと、`next start`実機で`x-nextjs-cache: MISS→HIT`の遷移を確認済み。
+- **記事取得のSupabaseエラーを握りつぶしていた**：一過性の障害を「記事が存在しない」として最大1時間キャッシュしてしまう経路だった（`organizations/[id]/page.tsx`の2026-08-10 MICRO障害の教訓と同型）。エラー時は必ず投げるよう修正。
+- **`app/sitemap.ts`の`guide_articles`取得にPostgREST 1,000行上限のページングが無かった**：`organizations`と同じ`PAGE_SIZE`/`.range()`ループを再利用して解消（量産記事運用が前提のため将来必ず踏む問題だった）。
+- **`keywords`が管理画面で収集・DB保存されるのに`generateMetadata`で一度も出力されていなかった**：出力するよう修正。
+
+`npx tsc --noEmit`クリーン・`npx vitest run` 64ファイル/566テスト全通過を確認。
+
+### 最終レビューのMinor指摘（未対応・バックログ）
+- `set_guide_articles_updated_at()`トリガー関数だけ`SET search_path = public`が無い（他7つの既存トリガー関数は全て付与済み）。`SECURITY DEFINER`ではないため権限昇格リスクは無いが、Supabaseの`function_search_path_mutable`リンターには引っかかる。074は本番適用済みのため、直すには新規マイグレーション＋ユーザー承認のうえでの本番再適用が必要（今回は対応せず）。
+- 管理画面のヒーロー画像アップロード：保存中の二重送信防止が無い／挿入失敗時にStorageへ孤児ファイルが残る／画像の差し替え・削除時に旧ファイルが消えない。
+- `author_id`列がDBにあるが一度も書き込まれない（未使用のまま）。
+- `RESERVED_ARTICLE_SLUGS`（`lib/guide/articleSlug.ts`）が実際の`app/guide/*`ディレクトリ構成と構造的に紐付いていない。今月すでに2回（baito・gpa）新規静的ページが追加されており、今後も追加のたびに手動更新が必要（気づかず陳腐化するリスク）。
+- `lib/guide/articleSlug.test.ts`のテストに、`ARTICLE_CATEGORIES`とDBのCHECK制約一覧の一致確認・`articleCategoryLabel`のテスト・予約スラッグ衝突（例：`slugify("Credits")` → `"credits"`）のテストが無い。
+- `/guide/articles`への内部リンクがsitemap以外に無い（孤立ページ）。
+- `/guide/[slug]`に`published_at`の表示・記事のJSON-LD構造化データが無い（データはDBにあるのに未使用）。
+- ヒーロー画像の「削除」導線が無い（差し替えのみ実装、spec記載の「削除可」は未実装）。
+- `useAdminGuard`が`/admin/jobs`と`/admin/articles`に逐語的に重複している（3つ目の`/admin`ページを作るタイミングで`lib/admin/`への切り出しを検討）。
+- ヒーロープレビューのobject URLがアンマウント時に解放されない（軽微なリーク）。
+- 記事スラッグ重複時、生のPostgresエラー文言が管理者にそのまま表示される（管理者専用画面のため実害は小さい）。
+- 管理フォームの入力欄に`bg-paper`が無く、ダークモードでブラウザネイティブ色になる（`/admin/jobs`から逐語的に引き継いだ既存の見た目の不一致で、本タスクでの新規回帰ではない）。
+
 ---
 
 ## 参考：スキルの使いどころ早見表
