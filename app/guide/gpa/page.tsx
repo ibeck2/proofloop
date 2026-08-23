@@ -109,7 +109,7 @@ export default function GpaPage() {
           dangerouslySetInnerHTML={{ __html: JSON.stringify(appJsonLd) }}
         />
 
-        <div className="mx-auto max-w-3xl">
+        <div className="max-w-3xl">
           <h1 className="font-mincho text-3xl font-bold text-ink sm:text-4xl">
             GPA計算機｜大学別の換算方式に対応
           </h1>
