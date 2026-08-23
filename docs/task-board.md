@@ -1137,6 +1137,31 @@ Task 2（`tailwind.config.ts`をCSS変数参照へ切替）の副作用で、**6
 
 ---
 
+## AI. `/admin`記事アップロード機能（`guide_articles`マイグレーション本番適用） ✅ 完了（2026-08-23）
+
+設計 `docs/superpowers/specs/2026-08-23-guide-articles-admin-design.md`、実装計画 `docs/superpowers/plans/2026-08-23-guide-articles-admin.md`（8タスク、`superpowers:subagent-driven-development`で1タスクずつレビュー付きで実行）。既存の`docs/superpowers/specs/2026-07-24-content-pipeline-design.md`（GitHub PR方式・管理画面は作らない方針）から、管理画面方式への方針転換を伴う。
+
+### やったこと
+`lib/guide/`にスラッグ生成・検証・既存`/guide/*`ページとの衝突チェック・カテゴリ定義の純粋関数を追加。`guide_articles`テーブル（RLS：公開記事は誰でも閲覧可、書き込みは管理者のみ。既存の`is_system_admin()`を再利用）と`guide-article-images`Storageバケット（公開読み取り・書き込みは管理者のみ）のマイグレーション`074_guide_articles.sql`を作成。`react-markdown`＋`remark-gfm`（生HTML注入は不許可）で本文をレンダリングする`components/guide/ArticleMarkdown.tsx`を追加。`/admin/jobs`と同じ「一覧＋インラインフォーム」パターンで`/admin/articles`管理画面（タイトルからのスラッグ自動生成・カテゴリ選択・アイキャッチ画像アップロード・Markdownプレビュー・下書き/公開の2段階ワークフロー）を実装。公開記事ページ`/guide/[slug]`（ISR・1時間再検証・下書きと存在しないslugは404）と記事一覧`/guide/articles`（nav非掲載・sitemap連携のみ）を追加。
+
+### レビューで見つかり修正した不具合
+- **Task 2の`app/guide/gpa/page.tsx`のtitleとJSON-LD urlの移動漏れ**（別プロジェクトの後始末、本タスクのスコープではないが同種のパターンとして参考）：省略。
+- **Task 4：`published_at`の上書きバグ**（Important・plan自体の不具合、実装者のミスではない）：`handleSave`が`editTarget?.status === "published"`で判定していたが、`handleToggleStatus`は`editTarget?.published_at`の有無で判定しており、両者が食い違っていた。「公開→一覧のトグルで非公開に戻す（`published_at`は維持）→編集画面から再度『公開する』」という経路で、`status`は`draft`のため`handleSave`側のガードが素通りしてしまい、最初の公開日時が上書きされていた。両者を`published_at`の有無で統一する1行修正で解消し、計画書側のコード例も合わせて修正した。
+
+### マイグレーション本番適用（2026-08-23）
+- レビュー：`rls-migration-reviewer`サブエージェントによる独立レビューでPASS（Critical/Important指摘なし）。4つのRLSポリシー（SELECT: 公開or管理者、INSERT/UPDATE/DELETE: 管理者のみ）・Storageの3つの書き込みポリシーを個別に確認。CHECK制約のカテゴリ一覧と`lib/guide/articleCategories.ts`の完全一致も確認済み。
+- 検証手順：`list_migrations`で074が未適用であることを確認 → `BEGIN...ROLLBACK`で全SQLをドライラン実行しエラー無しを確認 → `apply_migration`で本番（project_id: `uhhofjcyotfyrlhaguvy`）に適用 → `pg_policies`で4ポリシーの実在を確認 → `storage.buckets`で`guide-article-images`が`public: true`で存在することを確認 → `get_advisors`（security）で`guide_articles`・`guide-article-images`に起因する新規警告が無いことを確認（既存の`organization_claims`等への警告は本タスクと無関係の既存事項）。
+- 適用は本番データベースへの直接操作のため、実行前にユーザーの明示的な承認を得てから行った。
+
+### 見送り・スコープ外
+- 既存7ページ（`/guide/credits`等）への「関連記事」セクション追加（`category`を使った内部リンク強化。将来のSEO施策として別枠）
+- 本文中へのインライン画像挿入（v1はアイキャッチ画像1枚のみ）
+- `/guide/articles`のページネーション・カテゴリ絞り込みUI
+- 管理画面からの下書きプレビュー閲覧機能
+- AI記事生成パイプライン本体（`docs/superpowers/specs/2026-07-24-content-pipeline-design.md`のキーワード選定〜事実チェック。今回作ったのは受け皿と公開UIのみ）
+
+---
+
 ## 参考：スキルの使いどころ早見表
 
 | 場面 | 使うスキル |
