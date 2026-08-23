@@ -3,8 +3,8 @@ import Link from "next/link";
 import { SITE_URL } from "@/lib/site-url";
 import { ResourceGroupList } from "@/components/guide/ResourceGroupList";
 import { LIVING_ALONE_RESOURCES } from "@/lib/guide/resources";
+import { Breadcrumb } from "@/components/guide/Breadcrumb";
 import {
-  ChevronRight,
   ChevronDown,
   House,
   Receipt,
@@ -208,17 +208,13 @@ export default function LivingAloneGuidePage() {
     <div className="bg-paper text-ink min-h-screen font-body pb-20 md:pb-0">
       <main className="w-full max-w-[1200px] mx-auto px-6 py-12 md:py-20 flex flex-col gap-16">
         {/* パンくず */}
-        <nav className="flex items-center gap-2 text-xs text-graphite -mb-10">
-          <Link href="/" className="hover:text-ink transition-colors">
-            ホーム
-          </Link>
-          <ChevronRight className="w-4 h-4" aria-hidden="true" />
-          <Link href="/guide" className="hover:text-ink transition-colors">
-            新入生ガイド
-          </Link>
-          <ChevronRight className="w-4 h-4" aria-hidden="true" />
-          <span className="text-ink font-bold">一人暮らしどうする？</span>
-        </nav>
+        <Breadcrumb
+          items={[
+            { label: "ホーム", href: "/" },
+            { label: "新入生ガイド", href: "/guide" },
+            { label: "一人暮らしどうする？" },
+          ]}
+        />
 
         {/* Hero */}
         <section className="flex flex-col gap-6 max-w-3xl">
