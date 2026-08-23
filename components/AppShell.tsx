@@ -4,22 +4,23 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useCallback, useEffect } from "react";
 import {
+  BookOpen,
   CalendarDays,
   Home,
-  Mail,
   Menu,
   Moon,
   Newspaper,
   Search,
   Sun,
   User,
-  Briefcase,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { CLUB_NAV_LINKS } from "@/components/ClubSidebar";
 import { useTheme } from "@/contexts/ThemeContext";
+import { isPathActive } from "@/lib/nav/activeLink";
+import UserMenu from "@/components/nav/UserMenu";
 
 const STUDENT_PATHS = [
   "/",
@@ -40,14 +41,22 @@ function isClubPath(pathname: string): boolean {
   return pathname.startsWith("/club");
 }
 
-const MOBILE_NAV_LINKS: Array<{ href: string; label: string; Icon: LucideIcon; loginOnly?: boolean }> = [
-  { href: "/", label: "ホーム", Icon: Home },
-  { href: "/search", label: "検索", Icon: Search },
-  { href: "/timeline", label: "新着", Icon: Newspaper },
-  { href: "/schedule", label: "カレンダー", Icon: CalendarDays },
-  { href: "/baito", label: "バイト", Icon: Briefcase },
-  { href: "/mypage/messages", label: "メッセージ", Icon: Mail, loginOnly: true },
-  { href: "/mypage", label: "マイページ", Icon: User },
+type NavItem = { href: string; label: string; Icon: LucideIcon; matchPrefixes: readonly string[] };
+
+const PRIMARY_NAV_LINKS: NavItem[] = [
+  { href: "/search", label: "検索", Icon: Search, matchPrefixes: ["/search"] },
+  { href: "/timeline", label: "新着情報", Icon: Newspaper, matchPrefixes: ["/timeline"] },
+  { href: "/schedule", label: "カレンダー", Icon: CalendarDays, matchPrefixes: ["/schedule"] },
+  { href: "/guide", label: "新入生へ", Icon: BookOpen, matchPrefixes: ["/guide", "/baito", "/gpa"] },
+];
+
+const MOBILE_NAV_LINKS: NavItem[] = [
+  { href: "/", label: "ホーム", Icon: Home, matchPrefixes: ["/"] },
+  { href: "/search", label: "検索", Icon: Search, matchPrefixes: ["/search"] },
+  { href: "/timeline", label: "新着", Icon: Newspaper, matchPrefixes: ["/timeline"] },
+  { href: "/schedule", label: "カレンダー", Icon: CalendarDays, matchPrefixes: ["/schedule"] },
+  { href: "/guide", label: "新入生へ", Icon: BookOpen, matchPrefixes: ["/guide", "/baito", "/gpa"] },
+  { href: "/mypage", label: "マイページ", Icon: User, matchPrefixes: ["/mypage"] },
 ];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -148,88 +157,69 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               showStudentNav/showMobileMenuButtonの有無でトップレベルの子要素数が
               変わりレイアウトが崩れるのを防ぐ（ダークモードトグル追加時に実際に発生した）。 */}
           <div className="flex items-center gap-6 md:gap-8">
-            <button
-              type="button"
-              aria-label={theme === "dark" ? "ライトモードに切り替え" : "ダークモードに切り替え"}
-              onClick={toggleTheme}
-              className="inline-flex p-2 text-graphite hover:text-ink transition-colors"
-            >
-              {theme === "dark" ? (
-                <Sun className="w-5 h-5" aria-hidden="true" />
-              ) : (
-                <Moon className="w-5 h-5" aria-hidden="true" />
-              )}
-            </button>
             {showStudentNav && (
               <nav className="hidden md:flex items-center gap-6 md:gap-8 text-graphite font-bold text-sm shrink-0">
-                <Link className="flex items-center gap-2 hover:text-ink transition-colors" href="/">
-                  <Home className="w-5 h-5" aria-hidden="true" />
-                  ホーム
-                </Link>
-                <Link className="flex items-center gap-2 hover:text-ink transition-colors" href="/search">
-                  <Search className="w-5 h-5" aria-hidden="true" />
-                  検索
-                </Link>
-                <Link className="flex items-center gap-2 hover:text-ink transition-colors" href="/timeline">
-                  <Newspaper className="w-5 h-5" aria-hidden="true" />
-                  新着情報
-                </Link>
-                <Link className="flex items-center gap-2 hover:text-ink transition-colors" href="/schedule">
-                  <CalendarDays className="w-5 h-5" aria-hidden="true" />
-                  カレンダー
-                </Link>
-                <Link className="flex items-center gap-2 hover:text-ink transition-colors" href="/baito">
-                  <Briefcase className="w-5 h-5" aria-hidden="true" />
-                  バイト・インターン
-                </Link>
-                {session && (
-                  <Link className="flex items-center gap-2 hover:text-ink transition-colors" href="/mypage/messages">
-                    <Mail className="w-5 h-5" aria-hidden="true" />
-                    メッセージ
-                  </Link>
-                )}
-                <Link className="flex items-center gap-2 hover:text-ink transition-colors" href="/mypage">
-                  <User className="w-5 h-5" aria-hidden="true" />
-                  マイページ
-                </Link>
+                {PRIMARY_NAV_LINKS.map(({ href, label, Icon, matchPrefixes }) => {
+                  const active = isPathActive(pathname ?? "", matchPrefixes);
+                  return (
+                    <Link
+                      key={href}
+                      href={href}
+                      className={`flex items-center gap-2 pb-1 border-b-2 transition-colors ${
+                        active
+                          ? "text-ink border-ink"
+                          : "text-graphite border-transparent hover:text-ink"
+                      }`}
+                    >
+                      <Icon className="w-5 h-5" aria-hidden="true" />
+                      {label}
+                    </Link>
+                  );
+                })}
               </nav>
             )}
-            {showMobileMenuButton && (
-              <div className="flex items-center gap-3">
-                {showStudentNav && (
-                  <div className="hidden md:flex items-center gap-3">
-                    {session ? (
-                      <>
-                        <span className="text-graphite text-sm font-medium flex items-center gap-2 whitespace-nowrap">
-                          {profileLoaded ? loginLabel : "ログイン中: ゲストさん"}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleLogout}
-                          className="inline-flex items-center justify-center bg-paper border border-ink text-ink hover:bg-ink hover:text-paper transition-colors px-6 h-10 font-bold text-sm rounded-none"
-                        >
-                          ログアウト
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <Link
-                          href="/login"
-                          className="inline-flex items-center justify-center bg-paper border border-ink text-ink hover:bg-ink hover:text-paper transition-colors px-6 h-10 font-bold text-sm rounded-none"
-                        >
-                          ログイン
-                        </Link>
-                        <Link
-                          href="/signup"
-                          className="inline-flex items-center justify-center bg-seal text-paper hover:opacity-90 transition px-6 h-10 font-bold text-sm rounded-none"
-                        >
-                          新規登録
-                        </Link>
-                      </>
-                    )}
-                  </div>
+            {/* アクションボタン群（ユーザーメニュー/ログイン・ダークモードトグル・ハンバーガー）。
+                トグルは常時表示、ハンバーガーはshowMobileMenuButtonの時だけ表示するため、
+                このdiv自体は条件分岐せず常にレンダリングしてgap-3を維持する。 */}
+            <div className="flex items-center gap-3">
+              {showStudentNav && (
+                <div className="hidden md:flex items-center gap-3">
+                  {session ? (
+                    <UserMenu
+                      displayName={profileLoaded ? displayName : "ゲスト"}
+                      onLogout={handleLogout}
+                    />
+                  ) : (
+                    <>
+                      <Link
+                        href="/login"
+                        className="inline-flex items-center justify-center bg-paper border border-ink text-ink hover:bg-ink hover:text-paper transition-colors px-6 h-10 font-bold text-sm rounded-none"
+                      >
+                        ログイン
+                      </Link>
+                      <Link
+                        href="/signup"
+                        className="inline-flex items-center justify-center bg-seal text-paper hover:opacity-90 transition px-6 h-10 font-bold text-sm rounded-none"
+                      >
+                        新規登録
+                      </Link>
+                    </>
+                  )}
+                </div>
+              )}
+              <button
+                type="button"
+                aria-label={theme === "dark" ? "ライトモードに切り替え" : "ダークモードに切り替え"}
+                onClick={toggleTheme}
+                className="inline-flex p-2 text-graphite hover:text-ink transition-colors"
+              >
+                {theme === "dark" ? (
+                  <Sun className="w-5 h-5" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-5 h-5" aria-hidden="true" />
                 )}
-                {/* モバイル: ハンバーガーボタン */}
+              </button>
+              {showMobileMenuButton && (
                 <button
                   type="button"
                   aria-label="メニューを開く"
@@ -243,8 +233,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     <Menu className="w-7 h-7" aria-hidden="true" />
                   )}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -326,21 +316,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </nav>
               ) : (
                 <nav className="flex-1 px-2 py-4 flex flex-col gap-1 overflow-y-auto">
-                  {MOBILE_NAV_LINKS.filter((link) => !link.loginOnly || session).map(({ href, label, Icon }) => (
-                    <Link
-                      key={href}
-                      href={href}
-                      onClick={closeMenu}
-                      className={`flex items-center gap-3 px-4 py-3 font-bold text-sm transition-colors ${
-                        pathname === href || (href !== "/" && pathname?.startsWith(href))
-                          ? "bg-mist text-ink"
-                          : "text-graphite hover:bg-mist hover:text-ink"
-                      }`}
-                    >
-                      <Icon className="w-5 h-5" aria-hidden="true" />
-                      {label}
-                    </Link>
-                  ))}
+                  {MOBILE_NAV_LINKS.map(({ href, label, Icon, matchPrefixes }) => {
+                    const active = isPathActive(pathname ?? "", matchPrefixes);
+                    return (
+                      <Link
+                        key={href}
+                        href={href}
+                        onClick={closeMenu}
+                        className={`flex items-center gap-3 px-4 py-3 font-bold text-sm transition-colors ${
+                          active ? "bg-mist text-ink" : "text-graphite hover:bg-mist hover:text-ink"
+                        }`}
+                      >
+                        <Icon className="w-5 h-5" aria-hidden="true" />
+                        {label}
+                      </Link>
+                    );
+                  })}
                 </nav>
               )}
               <div className="px-4 pt-4 border-t border-rule flex flex-col gap-2">
@@ -392,45 +383,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {/* 学生向けモバイルフッター */}
       {showStudentNav && (
         <nav className="md:hidden fixed bottom-0 left-0 w-full bg-paper border-t border-rule flex justify-around py-3 z-50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
-          <Link className="flex flex-col items-center gap-1 text-ink" href="/">
-            <Home className="w-6 h-6" aria-hidden="true" />
-            <span className="text-[10px] font-bold">ホーム</span>
-          </Link>
-          <Link className="flex flex-col items-center gap-1 text-graphite hover:text-ink" href="/search">
-            <Search className="w-6 h-6" aria-hidden="true" />
-            <span className="text-[10px] font-bold">検索</span>
-          </Link>
-          <Link
-            className={`flex flex-col items-center gap-1 ${pathname?.startsWith("/timeline") ? "text-ink" : "text-graphite hover:text-ink"}`}
-            href="/timeline"
-          >
-            <Newspaper className="w-6 h-6" aria-hidden="true" />
-            <span className="text-[10px] font-bold">新着</span>
-          </Link>
-          <Link className="flex flex-col items-center gap-1 text-graphite hover:text-ink" href="/schedule">
-            <CalendarDays className="w-6 h-6" aria-hidden="true" />
-            <span className="text-[10px] font-bold">カレンダー</span>
-          </Link>
-          <Link
-            className={`flex flex-col items-center gap-1 ${pathname?.startsWith("/baito") ? "text-ink" : "text-graphite hover:text-ink"}`}
-            href="/baito"
-          >
-            <Briefcase className="w-6 h-6" aria-hidden="true" />
-            <span className="text-[10px] font-bold">バイト</span>
-          </Link>
-          {session && (
-            <Link
-              className={`flex flex-col items-center gap-1 ${pathname?.startsWith("/mypage/messages") ? "text-ink" : "text-graphite hover:text-ink"}`}
-              href="/mypage/messages"
-            >
-              <Mail className="w-6 h-6" aria-hidden="true" />
-              <span className="text-[10px] font-bold">メッセージ</span>
-            </Link>
-          )}
-          <Link className="flex flex-col items-center gap-1 text-graphite hover:text-ink" href="/mypage">
-            <User className="w-6 h-6" aria-hidden="true" />
-            <span className="text-[10px] font-bold">マイページ</span>
-          </Link>
+          {MOBILE_NAV_LINKS.map(({ href, label, Icon, matchPrefixes }) => {
+            const active = isPathActive(pathname ?? "", matchPrefixes);
+            return (
+              <Link
+                key={href}
+                className={`flex flex-col items-center gap-1 ${active ? "text-ink" : "text-graphite hover:text-ink"}`}
+                href={href}
+              >
+                <Icon className="w-6 h-6" aria-hidden="true" />
+                <span className="text-[10px] font-bold">{label}</span>
+              </Link>
+            );
+          })}
         </nav>
       )}
     </>
