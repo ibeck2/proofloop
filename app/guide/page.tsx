@@ -169,7 +169,7 @@ export default function GuidePage() {
               3問に答えるだけで可処分時間・月収・年収の壁を自動計算。
             </p>
           </div>
-          <Link href="/baito/simulator"
+          <Link href="/guide/baito/simulator"
             className="shrink-0 inline-flex items-center gap-2 bg-seal text-paper hover:bg-seal/90 transition-colors px-8 py-4 font-black text-base whitespace-nowrap">
             シミュレートしてみる
             <ArrowRight className="w-5 h-5" aria-hidden="true" />
