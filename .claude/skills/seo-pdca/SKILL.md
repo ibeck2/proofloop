@@ -42,7 +42,8 @@ ProofLoop は「B2Cメディアで検索流入を貯め、B2B獲得につなげ�
 - ⚠️ **インデックス登録数は GSC API に無い**指標。ここだけは同席ブラウザの GSC「ページ」レポート（`sc-domain:proofloop.jp`）を見る必要がある。ブラウザが無ければ「未取得」と明記する。
 - （参考・ブラウザで GSC を開く場合）SPA で document_idle にならず `screenshot`・`find` がタイムアウトしやすい。**`get_page_text` は安定して数値を読める**ので、まずこれを使う。
 
-> 監視の主対象はコンテンツ面：`/gpa`・`/guide/*`・`/baito`・`/baito/simulator`・`/guide/study-abroad/recommend`。団体ページ（2,400+）は個別でなく**集計**（合計流入・インデックス率）で扱う。
+> 監視の主対象はコンテンツ面：`/guide/*`（`/guide/gpa`・`/guide/baito`・`/guide/baito/simulator`を含む）・`/guide/study-abroad/recommend`。団体ページ（2,400+）は個別でなく**集計**（合計流入・インデックス率）で扱う。
+> ⚠️ `/gpa`・`/baito`・`/baito/simulator`は2026-08-23に`/guide/gpa`・`/guide/baito`・`/guide/baito/simulator`へURL移動済み（308リダイレクト）。GSCのURL別データは移動日を境に旧URLと新URLで分裂するため、比較時は移動日をまたがないよう注意する。
 
 ### 3. GA4 データを取得（ブラウザ・同席）
 
@@ -76,7 +77,7 @@ GSC（可視性）× GA4（回遊・成果）を突き合わせ、各ページ�
 フラグ付きページごとに、**根拠つきの具体案**を出し、**インパクト × 手間**でランキングする。断定できないものは「要確認」に寄せる。例：
 
 - 「`/guide/money` は『大学生 奨学金』で14位。該当KW狙いの H2 と FAQ を追加して1ページ目を狙う（インパクト大・手間中）」
-- 「`/gpa` は表示回数に対し CTR が SERP 平均より低い → title/meta を改稿（インパクト中・手間小）」
+- 「`/guide/gpa` は表示回数に対し CTR が SERP 平均より低い → title/meta を改稿（インパクト中・手間小）」
 
 ### 6. 前回提案の結果を検証する（ループを閉じる）
 

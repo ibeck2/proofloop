@@ -95,14 +95,16 @@ ProofLoopは「**学生個人向けメディア（B2C・集客）**」と「**�
 
 ### B2C：メディア・ガイド系（集客の入口・すべて公開中）
 - `/` トップページ
-- `/baito` バイト・インターン完全ガイド ／ `/baito/simulator` 大学生活シミュレーター（3問診断）
 - `/guide` 新入生ガイドハブ
 - `/guide/circle` サークルどうする？
 - `/guide/study-abroad` 留学どうする？ ／ `/guide/study-abroad/recommend` 留学先診断（12カ国対応）
 - `/guide/credits` 単位・授業どうする？ ✅**実装済み**（履修・GPA・/classinfoへの誘導）
 - `/guide/money` お金・奨学金どうする？ ✅**実装済み**（奨学金種類・生活費・マネー系ASP）
 - `/guide/living-alone` 一人暮らしどうする？ ✅**実装済み**（部屋探し・光熱費・家電。開示付きアフィリ枠あり）
-- `/gpa` GPA計算機 ✅**実装済み**（東大の基本平均点・成績評価係数に対応。主要SEO施策）
+- `/guide/baito` バイト・インターン完全ガイド ／ `/guide/baito/simulator` 大学生活シミュレーター（3問診断）
+- `/guide/gpa` GPA計算機 ✅**実装済み**（東大の基本平均点・成績評価係数に対応。主要SEO施策）
+
+> ⚠️ **2026-08-23、`/baito`・`/gpa`を`/guide`配下（`/guide/baito`・`/guide/gpa`）へURL移動した**（`/guide`構造統一）。旧URLは`next.config.ts`の`redirects()`で恒久リダイレクト(308)を設定済み。外部サービス（GSC・Ahrefs等）の分析設定やスプレッドシート等に旧URLが残っている場合は新URLに読み替えること。
 
 ### B2B：団体管理OS・企業向け（実装済み）
 - 学生団体側：`/clubdashboard` `/clubtasks` `/clubevents` `/clubats` `/clubposts` `/clubmessages` `/clubphotos` `/clubprofile` `/clubsettings/members`
@@ -144,7 +146,7 @@ ProofLoopは「**学生個人向けメディア（B2C・集客）**」と「**�
 ### ✅ 完了フェーズ（アーカイブ）
 - **ドメイン移行の後始末＋計測基盤**：旧Vercel URL置換 → `SITE_URL`一元化、GA4導入、`sitemap.ts`/`robots.ts`。
   - ⚠️ 旧記載の「GSC登録・sitemap送信まで完了」は**誤りだった**。2026-07-25の実査で、ドメインプロパティ `sc-domain:proofloop.jp` に**sitemapが一度も送信されておらずインデックス2ページのみ**と判明し、同日 2,438 URL を初送信した。
-- **コンテンツページ**：`/guide/credits`・`/guide/money`・`/guide/living-alone`・`/gpa` を公開。
+- **コンテンツページ**：`/guide/credits`・`/guide/money`・`/guide/living-alone`・`/guide/gpa` を公開。
 - **UI刷新（第一周・第二周）**：全ページを6色トークンに統一（§3）。
 - **アフィリエイト導入**：VC提携3社を開示付きで設置。8件が審査待ち（`docs/owner-todo.md`）。
 - **GA4整備**：保持14か月・キーイベント2件・カスタムディメンション4件・内部トラフィック除外・診断系イベント実装。

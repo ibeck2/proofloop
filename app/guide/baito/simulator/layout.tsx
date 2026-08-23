@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { SITE_URL } from "@/lib/site-url";
 
 export const metadata: Metadata = {
-  // ここは「| ProofLoop」を明示する。親の app/baito/layout.tsx が
+  // ここは「| ProofLoop」を明示する。app/guide/layout.tsx が
   // title を文字列で上書きしており、その時点で app/layout.tsx の
   // title.template = "%s | ProofLoop" が打ち消されるため、
-  // 子孫には自動付与されない（/guide 配下と同じ事情）。
+  // 子孫には自動付与されない。
   title: "大学生活シミュレーター｜バイト時間から収入と生活バランスを試算 | ProofLoop",
   description:
     "週に何時間バイトすると、月いくら稼げて、学業やサークルにどれだけ時間が残るのか。3つの質問に答えるだけで、大学生活の時間とお金のバランスをその場で試算できます。",
