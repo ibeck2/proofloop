@@ -108,6 +108,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.8,
     },
     {
+      url: `${SITE_URL}/guide/articles`,
+      lastModified: new Date(),
+      changeFrequency: "weekly",
+      priority: 0.7,
+    },
+    {
       url: `${SITE_URL}/guide/baito`,
       lastModified: new Date(),
       changeFrequency: "weekly",
@@ -146,6 +152,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   let orgPages: MetadataRoute.Sitemap = [];
+  let articlePages: MetadataRoute.Sitemap = [];
   if (supabaseUrl && supabaseAnonKey) {
     try {
       const supabase = createClient(supabaseUrl, supabaseAnonKey);
@@ -183,6 +190,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         changeFrequency: "weekly" as const,
         priority: 0.7,
       }));
+
+      const { data: articles, error: articlesError } = await supabase
+        .from("guide_articles")
+        .select("slug, published_at")
+        .eq("status", "published");
+
+      if (articlesError) {
+        console.error("sitemap: guide_articles fetch failed", articlesError);
+      } else {
+        articlePages = (articles ?? []).map((a: { slug: string; published_at: string | null }) => ({
+          url: `${SITE_URL}/guide/${a.slug}`,
+          lastModified: new Date(a.published_at ?? new Date()),
+          changeFrequency: "monthly" as const,
+          priority: 0.7,
+        }));
+      }
     } catch {
       // 取得失敗時は静的ページのみ返す
       console.error("sitemap: organizations fetch failed");
@@ -191,5 +214,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     console.warn("sitemap: Supabase env not set — 静的ページのみ生成します");
   }
 
-  return [...staticPages, ...orgPages];
+  return [...staticPages, ...orgPages, ...articlePages];
 }
