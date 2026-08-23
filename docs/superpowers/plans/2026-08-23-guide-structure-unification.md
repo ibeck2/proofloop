@@ -962,6 +962,31 @@ git mv app/baito app/guide/baito
 
 - [ ] **Step 2: `app/guide/baito/layout.tsx`のmetadataを更新する**
 
+**注意（Task 2のレビューで見つかった見落としと同種）**：このファイルの`title`（移動前は`app/baito/layout.tsx`）は現在「| ProofLoop」を末尾に**付けていない**。これはルート`app/layout.tsx`の`title.template = "%s | ProofLoop"`が自動付与される前提のコメント付きの意図的な省略だったが、`/guide`配下に移動すると`app/guide/layout.tsx`がtitleを文字列で上書きしてテンプレートを打ち消すため、他の`/guide/*`ページと同じ理由で自動付与されなくなる（Task 2で`app/guide/gpa/page.tsx`にも全く同じ問題があり、レビューで検出・修正済み）。よってtitle文字列とその上のコメントも合わせて修正する。
+
+置き換え前:
+```tsx
+export const metadata: Metadata = {
+  // ── タイトル ──────────────────────────────────────
+  // 末尾に「| ProofLoop」を付けない。app/layout.tsx が
+  // title.template = "%s | ProofLoop" を持っており自動で付与されるため、
+  // ここに書くと「… | ProofLoop | ProofLoop」と二重になる。
+  // （openGraph.title / twitter.title にはテンプレートが効かないので、
+  //   そちらは「| ProofLoop」を明示したままで正しい）
+  title: "大学生におすすめのバイトは？タイプ別の選び方・平均月収・年収の壁まで",
+```
+
+置き換え後:
+```tsx
+export const metadata: Metadata = {
+  // ── タイトル ──────────────────────────────────────
+  // /guide 配下は app/guide/layout.tsx が title を文字列で上書きしており、
+  // その時点で app/layout.tsx の title.template = "%s | ProofLoop" が
+  // 打ち消される（子孫には自動付与されない）。そのため他の /guide/* ページ
+  // と同様、ここで「| ProofLoop」を明示する。
+  title: "大学生におすすめのバイトは？タイプ別の選び方・平均月収・年収の壁まで | ProofLoop",
+```
+
 置き換え前:
 ```tsx
   openGraph: {
@@ -991,6 +1016,8 @@ git mv app/baito app/guide/baito
 ```
 
 - [ ] **Step 3: `app/guide/baito/simulator/layout.tsx`のmetadataを更新する**
+
+（このファイルの`title`は元々`app/baito/layout.tsx`の上書きにより「| ProofLoop」を既に明示済みなので、Step 2と同種の修正は不要。URLのみ更新する）
 
 置き換え前:
 ```tsx
