@@ -91,7 +91,7 @@ export default function GpaPage() {
 
   return (
     <div className="bg-paper text-ink min-h-screen font-body">
-      <main className="mx-auto w-full max-w-3xl px-6 py-12 md:py-20">
+      <main className="mx-auto w-full max-w-[1200px] px-6 py-12 md:py-20">
         <Breadcrumb
           className="mb-6"
           items={[
@@ -109,7 +109,8 @@ export default function GpaPage() {
           dangerouslySetInnerHTML={{ __html: JSON.stringify(appJsonLd) }}
         />
 
-        <h1 className="font-mincho text-3xl font-bold text-ink sm:text-4xl">
+        <div className="mx-auto max-w-3xl">
+          <h1 className="font-mincho text-3xl font-bold text-ink sm:text-4xl">
           GPA計算機｜大学別の換算方式に対応
         </h1>
         <p className="mt-4 text-base leading-relaxed text-graphite">
@@ -244,6 +245,7 @@ export default function GpaPage() {
             </li>
           </ul>
         </section>
+        </div>
       </main>
     </div>
   );

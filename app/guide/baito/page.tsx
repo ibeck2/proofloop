@@ -369,7 +369,7 @@ export default function BaitoPage() {
         />
 
         {/* ── Hero ── */}
-        <section className="flex flex-col gap-6 max-w-2xl">
+        <section className="flex flex-col gap-6 max-w-3xl">
           <div className="flex items-center gap-2">
             <Briefcase className="w-6 h-6 text-ink" aria-hidden="true" />
             <span className="text-ink text-sm font-bold tracking-widest uppercase">Baito & Intern</span>
