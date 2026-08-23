@@ -29,9 +29,7 @@ const STUDENT_PATHS = [
   "/schedule",
   "/mypage",
   "/timeline",
-  "/baito",
   "/guide",
-  "/gpa",
 ];
 
 function isStudentPath(pathname: string): boolean {
@@ -49,7 +47,7 @@ const PRIMARY_NAV_LINKS: NavItem[] = [
   { href: "/search", label: "検索", Icon: Search, matchPrefixes: ["/search"] },
   { href: "/timeline", label: "新着情報", Icon: Newspaper, matchPrefixes: ["/timeline"] },
   { href: "/schedule", label: "カレンダー", Icon: CalendarDays, matchPrefixes: ["/schedule"] },
-  { href: "/guide", label: "新入生へ", Icon: BookOpen, matchPrefixes: ["/guide", "/baito", "/gpa"] },
+  { href: "/guide", label: "新入生へ", Icon: BookOpen, matchPrefixes: ["/guide"] },
 ];
 
 const MOBILE_NAV_LINKS: NavItem[] = [
@@ -57,7 +55,7 @@ const MOBILE_NAV_LINKS: NavItem[] = [
   { href: "/search", label: "検索", Icon: Search, matchPrefixes: ["/search"] },
   { href: "/timeline", label: "新着", Icon: Newspaper, matchPrefixes: ["/timeline"] },
   { href: "/schedule", label: "カレンダー", Icon: CalendarDays, matchPrefixes: ["/schedule"] },
-  { href: "/guide", label: "新入生へ", Icon: BookOpen, matchPrefixes: ["/guide", "/baito", "/gpa"] },
+  { href: "/guide", label: "新入生へ", Icon: BookOpen, matchPrefixes: ["/guide"] },
   { href: "/mypage", label: "マイページ", Icon: User, matchPrefixes: ["/mypage"] },
 ];
 
