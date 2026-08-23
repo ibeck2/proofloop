@@ -6,12 +6,11 @@ import GpaCalculatorClient from "./GpaCalculatorClient";
 import { Breadcrumb } from "@/components/guide/Breadcrumb";
 
 export const metadata: Metadata = {
-  // 末尾に「| ProofLoop」を付けない。app/layout.tsx が
-  // title.template = "%s | ProofLoop" を持っており自動で付与されるため、
-  // ここに書くと「… | ProofLoop | ProofLoop」と二重になる。
-  // （/guide 配下は app/guide/layout.tsx が title を上書きしてテンプレートを
-  //   打ち消しているため二重にならない。/gpa は直下なのでテンプレートが効く）
-  title: "GPA計算機｜大学別の換算方式に対応（京大・阪大・早慶ほか）",
+  // /guide 配下は app/guide/layout.tsx が title を文字列で上書きしており、
+  // その時点で app/layout.tsx の title.template = "%s | ProofLoop" が
+  // 打ち消される（子孫には自動付与されない）。そのため他の /guide/* ページ
+  // と同様、ここで「| ProofLoop」を明示する。
+  title: "GPA計算機｜大学別の換算方式に対応（京大・阪大・早慶ほか） | ProofLoop",
   description:
     "大学ごとに異なるGPAの換算方式に対応したGPA計算機。評語とGPの対応は各大学の公式資料を出典として明示しています。単位数で加重した正確なGPAを、その場で計算できます。",
   keywords: [
@@ -84,7 +83,7 @@ export default function GpaPage() {
     "@context": "https://schema.org",
     "@type": "WebApplication",
     name: "GPA計算機（大学別換算方式対応）",
-    url: `${SITE_URL}/gpa`,
+    url: `${SITE_URL}/guide/gpa`,
     applicationCategory: "EducationalApplication",
     operatingSystem: "All",
     offers: { "@type": "Offer", price: "0", priceCurrency: "JPY" },
