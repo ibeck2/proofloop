@@ -30,6 +30,8 @@ const STUDENT_PATHS = [
   "/mypage",
   "/timeline",
   "/baito",
+  "/guide",
+  "/gpa",
 ];
 
 function isStudentPath(pathname: string): boolean {
@@ -165,6 +167,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     <Link
                       key={href}
                       href={href}
+                      aria-current={active ? "page" : undefined}
                       className={`flex items-center gap-2 pb-1 border-b-2 transition-colors ${
                         active
                           ? "text-ink border-ink"
@@ -296,9 +299,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 <nav className="flex-1 px-2 py-4 flex flex-col gap-1 overflow-y-auto">
                   {CLUB_NAV_LINKS.map(({ href, label, Icon, exact }) => {
                     const pathOnly = href.split("?")[0];
-                    const active = exact
-                      ? pathname === pathOnly
-                      : pathname === pathOnly || (pathname?.startsWith(pathOnly + "/") ?? false);
+                    const active = exact ? pathname === pathOnly : isPathActive(pathname ?? "", [pathOnly]);
                     return (
                       <Link
                         key={href}
@@ -323,6 +324,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         key={href}
                         href={href}
                         onClick={closeMenu}
+                        aria-current={active ? "page" : undefined}
                         className={`flex items-center gap-3 px-4 py-3 font-bold text-sm transition-colors ${
                           active ? "bg-mist text-ink" : "text-graphite hover:bg-mist hover:text-ink"
                         }`}
@@ -390,6 +392,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 key={href}
                 className={`flex flex-col items-center gap-1 ${active ? "text-ink" : "text-graphite hover:text-ink"}`}
                 href={href}
+                aria-current={active ? "page" : undefined}
               >
                 <Icon className="w-6 h-6" aria-hidden="true" />
                 <span className="text-[10px] font-bold">{label}</span>
