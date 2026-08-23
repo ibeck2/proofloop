@@ -15,7 +15,7 @@ import {
 
 const GUIDE_PAGES = [
   {
-    href: "/baito",
+    href: "/guide/baito",
     Icon: Briefcase,
     label: "バイト・インターン",
     status: "published",

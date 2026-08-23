@@ -396,7 +396,7 @@ export default function StudyAbroadPage() {
         <section className="border border-rule p-6 flex flex-col gap-4">
           <h3 className="text-ink font-black text-base">他のガイドも読む</h3>
           <div className="flex flex-wrap gap-3">
-            <Link href="/baito" className="flex items-center gap-2 px-4 py-2 border border-rule hover:border-ink/40 text-sm font-bold text-ink hover:text-ink transition-colors">
+            <Link href="/guide/baito" className="flex items-center gap-2 px-4 py-2 border border-rule hover:border-ink/40 text-sm font-bold text-ink hover:text-ink transition-colors">
               <Briefcase className="w-4 h-4" aria-hidden="true" />バイト・インターンどうする？
             </Link>
             <Link href="/guide/circle" className="flex items-center gap-2 px-4 py-2 border border-rule hover:border-ink/40 text-sm font-bold text-ink hover:text-ink transition-colors">

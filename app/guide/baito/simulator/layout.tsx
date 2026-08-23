@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   ],
   openGraph: {
     type: "website",
-    url: `${SITE_URL}/baito/simulator`,
+    url: `${SITE_URL}/guide/baito/simulator`,
     siteName: "ProofLoop",
     title: "大学生活シミュレーター｜バイト時間から収入と生活バランスを試算 | ProofLoop",
     description:
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     description:
       "3つの質問に答えるだけ。週のバイト時間から、月の収入と学業・サークルに残る時間を試算します。",
   },
-  alternates: { canonical: `${SITE_URL}/baito/simulator` },
+  alternates: { canonical: `${SITE_URL}/guide/baito/simulator` },
 };
 
 export default function SimulatorLayout({

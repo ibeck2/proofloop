@@ -24,6 +24,7 @@ import {
 
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
+import { Breadcrumb } from "@/components/guide/Breadcrumb";
 
 // ─────────────────────────────────────────────
 // 型定義
@@ -359,6 +360,13 @@ export default function BaitoPage() {
   return (
     <div className="bg-paper text-ink min-h-screen flex flex-col font-body pb-20 md:pb-0">
       <main className="flex-grow w-full max-w-[1200px] mx-auto px-6 py-12 md:py-20 flex flex-col gap-16">
+        <Breadcrumb
+          items={[
+            { label: "ホーム", href: "/" },
+            { label: "新入生ガイド", href: "/guide" },
+            { label: "バイト・インターンどうする？" },
+          ]}
+        />
 
         {/* ── Hero ── */}
         <section className="flex flex-col gap-6 max-w-2xl">
@@ -393,7 +401,7 @@ export default function BaitoPage() {
             </p>
           </div>
           <Link
-            href="/baito/simulator"
+            href="/guide/baito/simulator"
             className="shrink-0 inline-flex items-center gap-2 bg-seal text-paper hover:bg-seal/90 transition-colors px-8 py-4 font-black text-base whitespace-nowrap"
           >
             シミュレートしてみる

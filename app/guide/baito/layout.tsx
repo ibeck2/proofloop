@@ -3,12 +3,11 @@ import { SITE_URL } from "@/lib/site-url";
 
 export const metadata: Metadata = {
   // ── タイトル ──────────────────────────────────────
-  // 末尾に「| ProofLoop」を付けない。app/layout.tsx が
-  // title.template = "%s | ProofLoop" を持っており自動で付与されるため、
-  // ここに書くと「… | ProofLoop | ProofLoop」と二重になる。
-  // （openGraph.title / twitter.title にはテンプレートが効かないので、
-  //   そちらは「| ProofLoop」を明示したままで正しい）
-  title: "大学生におすすめのバイトは？タイプ別の選び方・平均月収・年収の壁まで",
+  // /guide 配下は app/guide/layout.tsx が title を文字列で上書きしており、
+  // その時点で app/layout.tsx の title.template = "%s | ProofLoop" が
+  // 打ち消される（子孫には自動付与されない）。そのため他の /guide/* ページ
+  // と同様、ここで「| ProofLoop」を明示する。
+  title: "大学生におすすめのバイトは？タイプ別の選び方・平均月収・年収の壁まで | ProofLoop",
 
   // ── description ───────────────────────────────────
   description:
@@ -30,7 +29,7 @@ export const metadata: Metadata = {
   // ── OGP（SNSシェア・Slack・LINE等） ────────────────
   openGraph: {
     type: "website",
-    url: `${SITE_URL}/baito`,
+    url: `${SITE_URL}/guide/baito`,
     siteName: "ProofLoop",
     title: "大学生におすすめのバイトは？タイプ別の選び方・平均月収・年収の壁まで | ProofLoop",
     description:
@@ -58,7 +57,7 @@ export const metadata: Metadata = {
 
   // ── canonical URL ─────────────────────────────────
   alternates: {
-    canonical: `${SITE_URL}/baito`,
+    canonical: `${SITE_URL}/guide/baito`,
   },
 
   // ── robots ───────────────────────────────────────

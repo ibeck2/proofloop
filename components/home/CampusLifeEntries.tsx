@@ -6,7 +6,7 @@ const ENTRIES = [
   { href: "/guide/credits", label: "単位・授業", note: "履修とGPAの基本" },
   { href: "/guide/money", label: "お金・奨学金", note: "奨学金の種類と生活費" },
   { href: "/guide/living-alone", label: "一人暮らし", note: "家賃と生活の組み立て方" },
-  { href: "/baito", label: "バイト・インターン", note: "授業と両立できる働き方" },
+  { href: "/guide/baito", label: "バイト・インターン", note: "授業と両立できる働き方" },
   { href: "/guide/study-abroad", label: "留学", note: "種類・費用・時期から考える" },
 ];
 

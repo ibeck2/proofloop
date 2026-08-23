@@ -719,7 +719,7 @@ export default function CreditsGuidePage() {
           <h3 className="text-ink font-black text-base">他のガイドも読む</h3>
           <div className="flex flex-wrap gap-3">
             <Link
-              href="/baito"
+              href="/guide/baito"
               className="flex items-center gap-2 px-4 py-2 border border-rule hover:border-ink/40 text-sm font-bold text-ink hover:text-ink/70 transition-colors"
             >
               <Briefcase className="w-4 h-4" aria-hidden="true" />

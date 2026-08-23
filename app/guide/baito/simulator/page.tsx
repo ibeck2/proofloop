@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { trackSimulatorComplete, trackSimulatorShare } from "@/lib/analytics/simulatorEvents";
 import { groupWallMarkerLabels } from "@/lib/baito/wallMarkerLabels";
+import { SITE_URL } from "@/lib/site-url";
 
 // ─────────────────────────────────────────────
 // 型・定数
@@ -312,7 +313,7 @@ function generateShareImage(
   // URL
   ctx.fillStyle = "rgba(255,255,255,0.3)";
   ctx.font = "14px sans-serif";
-  ctx.fillText("proofloop.jp/baito/simulator", 60, 600);
+  ctx.fillText("proofloop.jp/guide/baito/simulator", 60, 600);
 }
 
 // ─────────────────────────────────────────────
@@ -461,7 +462,7 @@ export default function SimulatorPage() {
       `自由時間 ${result.freeHours}h/週・月収見込み ¥${result.actualMonthlyIncome.toLocaleString()}\n` +
       `#ProofLoop #大学生活シミュレーター`
     );
-    const url = encodeURIComponent("https://proofloop.jp/baito/simulator");
+    const url = encodeURIComponent(`${SITE_URL}/guide/baito/simulator`);
     if (platform === "x") {
       window.open(`https://twitter.com/intent/tweet?text=${text}&url=${url}`, "_blank");
     } else {
@@ -513,7 +514,7 @@ export default function SimulatorPage() {
 
         {/* ── ヘッダー ── */}
         <div className="flex items-center gap-3 mb-10">
-          <Link href="/baito" className="text-graphite hover:text-ink transition-colors text-sm flex items-center gap-1">
+          <Link href="/guide/baito" className="text-graphite hover:text-ink transition-colors text-sm flex items-center gap-1">
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             バイト・インターン
           </Link>
@@ -791,7 +792,7 @@ export default function SimulatorPage() {
                   週{result.baitoHours}h・月収¥{result.actualMonthlyIncome.toLocaleString()}に合う案件を表示します
                 </p>
               </div>
-              <Link href={`/baito?${baitoSearchParams.toString()}`}
+              <Link href={`/guide/baito?${baitoSearchParams.toString()}`}
                 className="shrink-0 bg-ink text-paper font-bold px-8 py-3 hover:bg-ink/90 transition-colors flex items-center gap-2">
                 バイトを探す
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />

@@ -343,7 +343,7 @@ export default function MoneyGuidePage() {
               <p className="text-ink font-bold text-sm">不足分はバイトで補える？</p>
               <p className="text-graphite text-xs leading-relaxed mt-1">
                 月10万の収入はバイト週20時間程度（時給1,200円×20時間×4週）で到達可能。ただし103万円の壁・授業との両立を考慮する必要があります。
-                <Link href="/baito/simulator" className="text-ink font-bold underline ml-1">
+                <Link href="/guide/baito/simulator" className="text-ink font-bold underline ml-1">
                   シミュレーターで試算してみる →
                 </Link>
               </p>
@@ -600,7 +600,7 @@ export default function MoneyGuidePage() {
             </p>
           </div>
           <Link
-            href="/baito/simulator"
+            href="/guide/baito/simulator"
             className="shrink-0 inline-flex items-center gap-2 bg-seal text-paper hover:bg-seal/90 transition-colors px-8 py-4 font-black text-base whitespace-nowrap"
           >
             シミュレートしてみる
@@ -631,7 +631,7 @@ export default function MoneyGuidePage() {
               一人暮らしどうする？
             </Link>
             <Link
-              href="/baito"
+              href="/guide/baito"
               className="flex items-center gap-2 px-4 py-2 border border-rule hover:border-ink/40 text-sm font-bold text-ink transition-colors"
             >
               <Briefcase className="w-4 h-4" aria-hidden="true" />

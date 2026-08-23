@@ -320,7 +320,7 @@ export default function CircleGuidePage() {
               </p>
             </div>
             <Link
-              href="/baito/simulator"
+              href="/guide/baito/simulator"
               className="shrink-0 inline-flex items-center gap-2 bg-seal text-paper hover:bg-seal/90 transition-colors px-6 py-3 font-bold text-sm whitespace-nowrap"
             >
               シミュレートしてみる
@@ -381,7 +381,7 @@ export default function CircleGuidePage() {
           <h3 className="text-ink font-black text-base">他のガイドも読む</h3>
           <div className="flex flex-wrap gap-3">
             <Link
-              href="/baito"
+              href="/guide/baito"
               className="flex items-center gap-2 px-4 py-2 border border-rule hover:border-ink/40 text-sm font-bold text-ink transition-colors"
             >
               <Briefcase className="w-4 h-4" aria-hidden="true" />

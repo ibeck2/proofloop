@@ -26,6 +26,18 @@ const nextConfig: NextConfig = {
         destination: "/guide/gpa",
         permanent: true,
       },
+      {
+        // /guide構造統一（2026-08-23）：/baito・/baito/simulatorを
+        // /guide/baito配下へ移動。恒久リダイレクト(308)で新URLへ引き継ぐ。
+        source: "/baito",
+        destination: "/guide/baito",
+        permanent: true,
+      },
+      {
+        source: "/baito/simulator",
+        destination: "/guide/baito/simulator",
+        permanent: true,
+      },
     ];
   },
 };
