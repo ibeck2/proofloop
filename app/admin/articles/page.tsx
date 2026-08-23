@@ -341,7 +341,7 @@ export default function AdminArticlesPage() {
     setSaving(true);
     const status = publish ? "published" : "draft";
     const payload: Record<string, unknown> = { ...data, status };
-    if (publish && !(mode === "edit" && editTarget?.status === "published")) {
+    if (publish && !(mode === "edit" && editTarget?.published_at)) {
       payload.published_at = new Date().toISOString();
     }
 
