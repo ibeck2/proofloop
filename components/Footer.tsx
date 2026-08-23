@@ -2,7 +2,7 @@ import Link from "next/link";
 import { COMPANY } from "@/lib/legal/company";
 
 const GUIDE_LINKS = [
-  { href: "/gpa", label: "GPA計算機" },
+  { href: "/guide/gpa", label: "GPA計算機" },
   { href: "/guide/credits", label: "単位・授業" },
   { href: "/guide/money", label: "お金・奨学金" },
   { href: "/guide/living-alone", label: "一人暮らし" },
@@ -12,7 +12,7 @@ const GUIDE_LINKS = [
 ];
 
 // /for-students は作らない方針（2026-08-06 決定）。学生向けの入口は /guide ハブ・
-// /gpa・/baito が担っており、専用ページを作ると内容が重複するため。
+// /guide/gpa・/baito が担っており、専用ページを作ると内容が重複するため。
 const ABOUT_LINKS = [
   { href: "/about", label: "運営者情報" },
   { href: "/for-clubs", label: "サークル・学生団体の方へ" },

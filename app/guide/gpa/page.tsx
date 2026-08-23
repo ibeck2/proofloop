@@ -3,6 +3,7 @@ import Link from "next/link";
 import { SITE_URL } from "@/lib/site-url";
 import { UNIVERSITIES } from "@/lib/gpa/universities";
 import GpaCalculatorClient from "./GpaCalculatorClient";
+import { Breadcrumb } from "@/components/guide/Breadcrumb";
 
 export const metadata: Metadata = {
   // 末尾に「| ProofLoop」を付けない。app/layout.tsx が
@@ -27,9 +28,9 @@ export const metadata: Metadata = {
     title: "GPA計算機｜大学別の換算方式に対応 | ProofLoop",
     description:
       "大学ごとに違うGPAの換算方式に対応。出典つきで正確に計算できるGPA計算機です。",
-    url: `${SITE_URL}/gpa`,
+    url: `${SITE_URL}/guide/gpa`,
   },
-  alternates: { canonical: `${SITE_URL}/gpa` },
+  alternates: { canonical: `${SITE_URL}/guide/gpa` },
 };
 
 // ─────────────────────────────────────────────
@@ -92,6 +93,14 @@ export default function GpaPage() {
   return (
     <div className="bg-paper text-ink min-h-screen font-body">
       <main className="mx-auto w-full max-w-3xl px-6 py-12 md:py-20">
+        <Breadcrumb
+          className="mb-6"
+          items={[
+            { label: "ホーム", href: "/" },
+            { label: "新入生ガイド", href: "/guide" },
+            { label: "GPA計算機" },
+          ]}
+        />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}

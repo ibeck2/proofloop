@@ -71,7 +71,7 @@ const GUIDE_PAGES = [
     tags: ["初期費用", "家賃", "食費・自炊"],
   },
   {
-    href: "/gpa",
+    href: "/guide/gpa",
     Icon: Calculator,
     label: "GPA",
     status: "published",

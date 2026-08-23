@@ -18,6 +18,14 @@ const nextConfig: NextConfig = {
         destination: "/companydashboard",
         permanent: true,
       },
+      {
+        // /guide構造統一（2026-08-23）：/gpaを/guide/gpa配下へ移動。
+        // 「主要SEO施策」ページのため、旧URLへのインデックス・被リンクを
+        // 恒久リダイレクト(308)で新URLへ引き継ぐ。
+        source: "/gpa",
+        destination: "/guide/gpa",
+        permanent: true,
+      },
     ];
   },
 };

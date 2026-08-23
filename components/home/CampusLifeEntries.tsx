@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
 const ENTRIES = [
-  { href: "/gpa", label: "GPA計算機", note: "大学別の基準で計算する" },
+  { href: "/guide/gpa", label: "GPA計算機", note: "大学別の基準で計算する" },
   { href: "/guide/credits", label: "単位・授業", note: "履修とGPAの基本" },
   { href: "/guide/money", label: "お金・奨学金", note: "奨学金の種類と生活費" },
   { href: "/guide/living-alone", label: "一人暮らし", note: "家賃と生活の組み立て方" },

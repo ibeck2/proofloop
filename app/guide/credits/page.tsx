@@ -193,7 +193,7 @@ const HOWTO_ITEMS = [
   },
 ] as const;
 
-// ── 落単がGPAに与える影響（数字は /gpa と同じ計算ロジックで算出する） ──
+// ── 落単がGPAに与える影響（数字は /guide/gpa と同じ計算ロジックで算出する） ──
 // 前提：GPA 3.00 を 20単位分で作っている1年生が、2単位の選択科目を落とした場合。
 const DROP_BASE = { currentGpa: 3.0, currentCredits: 20, failedCredits: 2 } as const;
 
@@ -512,7 +512,7 @@ export default function CreditsGuidePage() {
             <p className="mt-2 text-sm text-graphite">
               大学ごとに異なる換算方式に対応したGPA計算機を用意しています。出典つきで正確に計算できます。
             </p>
-            <Link href="/gpa" className="mt-3 inline-block text-sm font-bold text-ink underline">
+            <Link href="/guide/gpa" className="mt-3 inline-block text-sm font-bold text-ink underline">
               GPA計算機を使う
             </Link>
           </div>
@@ -572,7 +572,7 @@ export default function CreditsGuidePage() {
             </p>
             <p className="text-[11px] text-graphite">
               ※ 4.0スケールの一般的な換算での試算です。この表の数値は
-              <Link href="/gpa" className="text-ink underline">GPA計算機</Link>
+              <Link href="/guide/gpa" className="text-ink underline">GPA計算機</Link>
               と同じ計算式で算出しています。
             </p>
           </div>
@@ -617,7 +617,7 @@ export default function CreditsGuidePage() {
               <p className="text-graphite text-xs leading-relaxed mt-1">
                 ここまでは不可を分母に算入する前提で計算しました。これが最も一般的ですが、大学や指標によっては不可を分母から除く規定を持つ場合があります（東京大学の成績評価係数のように、公式資料の中でも記載が分かれている例もあります）。ProofLoopのGPA計算機は<strong className="text-ink">この切替に対応</strong>しているので、自分の大学の規定に合わせて試せます。
               </p>
-              <Link href="/gpa" className="mt-3 inline-block text-sm font-bold text-ink underline">
+              <Link href="/guide/gpa" className="mt-3 inline-block text-sm font-bold text-ink underline">
                 自分の数字で試す（GPA計算機）
               </Link>
             </div>
