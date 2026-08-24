@@ -137,38 +137,48 @@ export default function MypageDashboardPage() {
     let cancelled = false;
     setSummaryLoading(true);
     (async () => {
-      const [{ count: applicationsCount }, { count: savedOrgsCount }, { count: savedEventsCount }, { data: appIdRows }] =
-        await Promise.all([
-          supabase
-            .from("applications")
-            .select("id", { count: "exact", head: true })
-            .eq("user_id", userId)
-            .neq("is_chat_only", true),
-          supabase
-            .from("saved_organizations")
-            .select("organization_id", { count: "exact", head: true })
-            .eq("user_id", userId),
-          supabase
-            .from("saved_events")
-            .select("event_id", { count: "exact", head: true })
-            .eq("user_id", userId),
-          supabase
-            .from("applications")
-            .select("id")
-            .eq("user_id", userId)
-            .neq("is_chat_only", true),
-        ]);
+      const [
+        { count: applicationsCount, error: applicationsError },
+        { count: savedOrgsCount, error: savedOrgsError },
+        { count: savedEventsCount, error: savedEventsError },
+        { data: appIdRows, error: appIdsError },
+      ] = await Promise.all([
+        supabase
+          .from("applications")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", userId)
+          .neq("is_chat_only", true),
+        supabase
+          .from("saved_organizations")
+          .select("organization_id", { count: "exact", head: true })
+          .eq("user_id", userId),
+        supabase
+          .from("saved_events")
+          .select("event_id", { count: "exact", head: true })
+          .eq("user_id", userId),
+        // 未読メッセージ数の対象IDは /mypage/messages が表示する対象と揃える必要があるため、
+        // 「応募中の団体数」カードとは異なり is_chat_only を絞り込まない（messages/page.tsx は
+        // is_chat_only の有無を問わず全application を対象に未読バッジを出しているため、ここで
+        // 絞り込むとチャットのみのスレッドの未読がダッシュボードにだけ反映されなくなる）。
+        supabase.from("applications").select("id").eq("user_id", userId),
+      ]);
       if (cancelled) return;
+
+      if (applicationsError) console.warn("mypage summary: applications count:", applicationsError.message);
+      if (savedOrgsError) console.warn("mypage summary: saved_organizations count:", savedOrgsError.message);
+      if (savedEventsError) console.warn("mypage summary: saved_events count:", savedEventsError.message);
+      if (appIdsError) console.warn("mypage summary: applications id list:", appIdsError.message);
 
       const appIds = (appIdRows ?? []).map((r: { id: string }) => r.id);
       let unreadMessages = 0;
       if (appIds.length > 0) {
-        const { count: unreadCount } = await supabase
+        const { count: unreadCount, error: unreadError } = await supabase
           .from("application_messages")
           .select("id", { count: "exact", head: true })
           .in("application_id", appIds)
           .eq("is_from_club", true)
           .is("read_at", null);
+        if (unreadError) console.warn("mypage summary: unread messages count:", unreadError.message);
         unreadMessages = unreadCount ?? 0;
       }
       if (cancelled) return;
