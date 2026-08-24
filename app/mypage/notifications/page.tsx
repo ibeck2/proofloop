@@ -1,8 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import {
@@ -114,31 +112,23 @@ export default function MypageNotificationsPage() {
 
   if (loading) {
     return (
-      <div className="p-6 md:p-10">
+      <main className="p-6 md:p-10">
         <p className="text-graphite/70">読み込み中...</p>
-      </div>
+      </main>
     );
   }
 
   if (!userId) {
     return (
-      <div className="p-6 md:p-10">
+      <main className="p-6 md:p-10">
         <p className="text-graphite">ログインが必要です。</p>
-      </div>
+      </main>
     );
   }
 
   return (
-    <div className="bg-mist text-graphite font-body min-h-screen pb-20 md:pb-8">
-      <main className="max-w-[640px] mx-auto px-4 py-8 md:py-12">
-        <Link
-          href="/mypage"
-          className="inline-flex items-center gap-1.5 text-sm text-graphite/70 hover:text-ink mb-4"
-        >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-          マイページに戻る
-        </Link>
-        <h1 className="text-ink text-2xl font-bold font-mincho mb-8">通知設定</h1>
+    <main className="max-w-[640px] mx-auto px-4 py-8 md:py-12">
+      <h1 className="text-ink text-2xl font-bold font-mincho mb-8">通知設定</h1>
 
         {memberships.length === 0 ? (
           <p className="text-graphite/70 text-sm">
@@ -190,7 +180,6 @@ export default function MypageNotificationsPage() {
             ))}
           </div>
         )}
-      </main>
-    </div>
+    </main>
   );
 }

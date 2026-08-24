@@ -113,7 +113,7 @@ export default function MypageMessagesPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6">
+      <div className="h-full flex items-center justify-center p-6">
         <p className="text-graphite/70">読み込み中...</p>
       </div>
     );
@@ -121,14 +121,14 @@ export default function MypageMessagesPage() {
 
   if (!userId) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6">
+      <div className="h-full flex items-center justify-center p-6">
         <p className="text-graphite/70">ログインしてください。</p>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-mist">
+    <div className="flex flex-col h-full">
       <header className="shrink-0 flex items-center justify-start gap-4 px-4 py-3 border-b border-rule bg-paper">
         <div className="flex items-center gap-3 min-w-0">
           {selectedId && (
