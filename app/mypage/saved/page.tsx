@@ -178,7 +178,7 @@ export default function MypageSavedPage() {
   return (
     <main className="max-w-7xl mx-auto px-4 py-8 md:py-12">
       <h1 className="text-ink text-2xl font-bold font-mincho mb-8">保存した情報</h1>
-      <div className="grid gap-6 sm:grid-cols-1">
+      <div className="grid grid-cols-1 gap-6">
         <div className="bg-paper border border-rule rounded-lg p-6 shadow-sm">
           <h3 className="text-graphite font-bold text-base mb-3 flex items-center gap-2">
             <Bookmark className="w-[22px] h-[22px] text-ink" aria-hidden="true" />

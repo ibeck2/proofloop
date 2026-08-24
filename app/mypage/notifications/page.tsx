@@ -130,56 +130,56 @@ export default function MypageNotificationsPage() {
     <main className="max-w-[640px] mx-auto px-4 py-8 md:py-12">
       <h1 className="text-ink text-2xl font-bold font-mincho mb-8">通知設定</h1>
 
-        {memberships.length === 0 ? (
-          <p className="text-graphite/70 text-sm">
-            通知設定は所属団体ごとに管理します。所属している団体がまだありません。
-          </p>
-        ) : (
-          <div className="space-y-6">
-            {memberships.map((m) => (
-              <section
-                key={m.membershipId}
-                className="bg-paper border border-rule rounded-lg p-6 shadow-sm"
-              >
-                <h2 className="text-ink text-base font-bold mb-4">
-                  {m.organization?.name?.trim() || "団体"}
-                </h2>
-                <div className="space-y-3">
-                  {orgScopedTypes.map((t) => {
-                    const enabled = resolveNotificationEnabled(
-                      rows,
-                      t.id,
-                      m.organizationId
-                    );
-                    const key = `${t.id}:${m.organizationId}`;
-                    return (
-                      <label
-                        key={key}
-                        className="flex items-start gap-3 rounded border border-rule px-4 py-3 text-sm"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={enabled}
-                          disabled={savingKey === key}
-                          onChange={(e) =>
-                            handleToggle(t.id, m.organizationId, e.target.checked)
-                          }
-                          className="mt-0.5"
-                        />
-                        <span>
-                          <span className="block font-bold text-ink">{t.label}</span>
-                          <span className="block text-graphite/70 mt-0.5">
-                            {t.description}
-                          </span>
+      {memberships.length === 0 ? (
+        <p className="text-graphite/70 text-sm">
+          通知設定は所属団体ごとに管理します。所属している団体がまだありません。
+        </p>
+      ) : (
+        <div className="space-y-6">
+          {memberships.map((m) => (
+            <section
+              key={m.membershipId}
+              className="bg-paper border border-rule rounded-lg p-6 shadow-sm"
+            >
+              <h2 className="text-ink text-base font-bold mb-4">
+                {m.organization?.name?.trim() || "団体"}
+              </h2>
+              <div className="space-y-3">
+                {orgScopedTypes.map((t) => {
+                  const enabled = resolveNotificationEnabled(
+                    rows,
+                    t.id,
+                    m.organizationId
+                  );
+                  const key = `${t.id}:${m.organizationId}`;
+                  return (
+                    <label
+                      key={key}
+                      className="flex items-start gap-3 rounded border border-rule px-4 py-3 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={enabled}
+                        disabled={savingKey === key}
+                        onChange={(e) =>
+                          handleToggle(t.id, m.organizationId, e.target.checked)
+                        }
+                        className="mt-0.5"
+                      />
+                      <span>
+                        <span className="block font-bold text-ink">{t.label}</span>
+                        <span className="block text-graphite/70 mt-0.5">
+                          {t.description}
                         </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
-          </div>
-        )}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
     </main>
   );
 }
