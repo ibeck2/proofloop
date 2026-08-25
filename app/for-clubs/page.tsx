@@ -64,7 +64,7 @@ const DEMO_APPLICANTS = [
 function MockInboxKanban() {
   return (
     <div className="flex flex-col overflow-hidden border border-rule bg-mist">
-      <MockChrome path="/clubats" />
+      <MockChrome path="/club/ats" />
       <div className="flex min-h-0 flex-1 gap-3 p-4">
         <div className="flex w-[38%] min-w-0 flex-col gap-2 border border-rule bg-paper p-3">
           <div className="flex items-center gap-2 text-ink">
@@ -144,7 +144,7 @@ const DEMO_EVENTS = [
 function MockCalendarEvent() {
   return (
     <div className="flex flex-col overflow-hidden border border-rule bg-mist">
-      <MockChrome path="/clubevents" />
+      <MockChrome path="/club/events" />
       <div className="flex flex-1 flex-col gap-2 p-4">
         {DEMO_EVENTS.map((e) => (
           <div key={e.title} className="flex items-center gap-3 border border-rule bg-paper p-3">
@@ -177,7 +177,7 @@ const DEMO_TASKS = [
 function MockTasksInvite() {
   return (
     <div className="flex flex-col overflow-hidden border border-rule bg-mist">
-      <MockChrome path="/clubtasks" />
+      <MockChrome path="/club/tasks" />
       <div className="flex flex-1 flex-col gap-2 p-4">
         {DEMO_TASKS.map((t) => (
           <div key={t.title} className="flex items-center gap-3 border border-rule bg-paper p-2.5">
@@ -207,7 +207,7 @@ function MockFinance() {
   const rows = aggregateByCategory(DEMO_CATEGORIES, DEMO_TRANSACTIONS, DEMO_BUDGETS);
   return (
     <div className="flex flex-col overflow-hidden border border-rule bg-mist">
-      <MockChrome path="/clubfinance" />
+      <MockChrome path="/club/finance" />
       <div className="flex flex-1 flex-col gap-3 p-4">
         <div className="border border-rule bg-paper p-3">
           <p className="text-[10px] text-graphite">現在の残高</p>

@@ -57,14 +57,14 @@ const SETUP_STEPS = [
     n: "2",
     title: "団体プロフィールを埋める",
     body: "団体名・大学・分野に加えて、活動内容の説明や公式サイト・SNSを登録します。ここが検索結果と団体ページに出る情報なので、最初にきちんと埋めるほど後が楽です。",
-    href: "/clubprofile",
+    href: "/club/profile",
     linkLabel: "団体プロフィール",
   },
   {
     n: "3",
     title: "メンバーを招待する",
     body: "招待リンクを発行して幹部やメンバーを追加します。権限を分けられるので、会計や新歓担当だけに必要な画面を渡せます。",
-    href: "/clubsettings/members",
+    href: "/club/settings/members",
     linkLabel: "メンバー・権限設定",
   },
 ];
@@ -76,37 +76,37 @@ const FEATURES = [
   {
     Icon: Inbox,
     name: "入会応募者管理",
-    href: "/clubats",
+    href: "/club/ats",
     body: "説明会や体験入会の応募を一覧で管理します。応募者ごとに選考の進み具合を移動させられるので、「誰にまだ連絡していないか」が一目で分かります。LINEのDMを遡る作業がなくなります。",
   },
   {
     Icon: ListTodo,
     name: "タスク管理",
-    href: "/clubtasks",
+    href: "/club/tasks",
     body: "担当者と期限をつけてタスクを並べます。ドラッグで状態を動かせるので、定例の前に進捗を確認する用途に向いています。",
   },
   {
     Icon: CalendarDays,
     name: "イベント",
-    href: "/clubevents",
+    href: "/club/events",
     body: "説明会・合宿・定例などの予定を登録します。公開したイベントは学生側のトップページにも出るため、新歓期の告知に使えます。",
   },
   {
     Icon: Rss,
     name: "投稿",
-    href: "/clubposts",
+    href: "/club/posts",
     body: "活動報告やお知らせを投稿します。団体ページに時系列で並ぶので、「活動していることが外から見える」状態を保てます。",
   },
   {
     Icon: MessageSquare,
     name: "メッセージ",
-    href: "/clubmessages",
+    href: "/club/messages",
     body: "興味を持った学生や企業とのやり取りをここに集約します。個人のLINEを教えずに連絡を取れます。",
   },
   {
     Icon: Images,
     name: "写真",
-    href: "/clubphotos",
+    href: "/club/photos",
     body: "活動写真をまとめて団体ページに載せます。文章より雰囲気が伝わるので、新歓前に数枚でも入れておくと効果があります。",
   },
 ];
@@ -222,14 +222,14 @@ export default function ManualPage() {
           </p>
           <div className="flex flex-wrap gap-3">
             <Link
-              href="/clubsettings/members"
+              href="/club/settings/members"
               className="inline-flex items-center gap-2 border border-rule px-4 py-2 text-sm font-bold text-ink hover:bg-mist transition-colors"
             >
               <Users className="w-4 h-4" aria-hidden="true" />
               メンバー・権限設定
             </Link>
             <Link
-              href="/clubprofile"
+              href="/club/profile"
               className="inline-flex items-center gap-2 border border-rule px-4 py-2 text-sm font-bold text-ink hover:bg-mist transition-colors"
             >
               <IdCard className="w-4 h-4" aria-hidden="true" />
