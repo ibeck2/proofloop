@@ -242,7 +242,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const tasksUrl = `${getAppOrigin()}/clubtasks`;
+    const tasksUrl = `${getAppOrigin()}/club/tasks`;
     let subject: string;
     let html: string;
 

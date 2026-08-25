@@ -153,7 +153,7 @@ function fireApplyNotificationEmail(opts: {
   const { organizationId, applicantUserId, clubName, fallbackProfile } = opts;
   const origin =
     typeof window !== "undefined" ? window.location.origin : "";
-  const atsUrl = `${origin}/clubats?orgId=${encodeURIComponent(organizationId)}`;
+  const atsUrl = `${origin}/club/ats?orgId=${encodeURIComponent(organizationId)}`;
 
   void (async () => {
     try {

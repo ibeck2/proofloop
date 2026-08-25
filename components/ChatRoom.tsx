@@ -75,7 +75,7 @@ function fireChatEmailNotification(opts: {
         chatUrl = `${origin}/mypage/messages?app=${encodeURIComponent(applicationId)}`;
       } else {
         recipientUserId = await fetchOrganizationOwnerUserId(supabase, orgPk);
-        chatUrl = `${origin}/clubmessages?orgId=${encodeURIComponent(orgPk)}&app=${encodeURIComponent(applicationId)}`;
+        chatUrl = `${origin}/club/messages?orgId=${encodeURIComponent(orgPk)}&app=${encodeURIComponent(applicationId)}`;
         const { data: senderProfile, error: spErr } = await supabase
           .from("profiles")
           .select("full_name, display_name")

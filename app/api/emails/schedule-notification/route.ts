@@ -214,8 +214,8 @@ export async function POST(request: Request) {
     }
 
     const pollUrl = pollId
-      ? `${getAppOrigin()}/clubschedule/${pollId}`
-      : `${getAppOrigin()}/clubschedule`;
+      ? `${getAppOrigin()}/club/schedule/${pollId}`
+      : `${getAppOrigin()}/club/schedule`;
     let subject: string;
     let html: string;
 
