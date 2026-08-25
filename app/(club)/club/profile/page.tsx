@@ -1,4 +1,4 @@
-import OrganizationProfileForm from "../clubdashboard/OrganizationProfileForm";
+import OrganizationProfileForm from "../dashboard/OrganizationProfileForm";
 
 export default function ClubProfilePage() {
   return (
