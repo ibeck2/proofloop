@@ -26,7 +26,7 @@ export default function SelectionTrackerPage() {
     <div className="bg-mist text-graphite font-body min-h-screen pb-20 md:pb-8">
       <main className="max-w-[560px] mx-auto px-4 py-8 md:py-12">
         <div className="mb-2">
-          <Link href="/clubprofile" className="text-ink text-sm font-bold hover:underline flex items-center gap-1">
+          <Link href="/club/profile" className="text-ink text-sm font-bold hover:underline flex items-center gap-1">
             <ArrowLeft className="w-[18px] h-[18px]" aria-hidden="true" />
             プロフィールに戻る
           </Link>

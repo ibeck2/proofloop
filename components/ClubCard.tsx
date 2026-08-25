@@ -22,7 +22,7 @@ export default function ClubCard({
   memberCount,
   image,
   imageAlt,
-  detailHref = "/clubprofile",
+  detailHref = "/club/profile",
   isFavorite = false,
   onFavoriteClick,
 }: ClubCardProps) {

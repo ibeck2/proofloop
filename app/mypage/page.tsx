@@ -248,7 +248,7 @@ export default function MypageDashboardPage() {
             {managedMemberships.map((m) => (
               <Link
                 key={m.membershipId}
-                href={`/clubdashboard?orgId=${encodeURIComponent(m.organizationId)}`}
+                href={`/club/dashboard?orgId=${encodeURIComponent(m.organizationId)}`}
                 className="inline-flex items-center justify-center gap-2 bg-ink text-paper px-5 py-2.5 font-bold text-sm hover:bg-ink/90 transition-colors rounded-none border-0"
               >
                 <LayoutDashboard className="w-[18px] h-[18px]" aria-hidden="true" />

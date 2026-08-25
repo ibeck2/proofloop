@@ -202,7 +202,7 @@ export default function ClaimPage() {
                 はあなたが管理しています。
               </p>
               <Link
-                href="/clubdashboard"
+                href="/club/dashboard"
                 className="font-bold transition rounded-none inline-flex items-center justify-center gap-2 bg-ink text-paper hover:opacity-90 border-0 px-6 py-2.5 text-sm w-full text-center"
               >
                 団体ダッシュボードへ
