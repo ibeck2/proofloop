@@ -464,7 +464,7 @@ export default function ClubAtsPage() {
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <Link
-            href={withOrgQuery("/clubmessages")}
+            href={withOrgQuery("/club/messages")}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-rule text-graphite hover:bg-mist font-medium text-sm transition-colors"
           >
             <Mail className="w-5 h-5" aria-hidden="true" />

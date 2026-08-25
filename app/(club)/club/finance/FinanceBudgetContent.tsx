@@ -146,7 +146,7 @@ export default function FinanceBudgetContent() {
     <div className="p-6 md:p-10">
       <div className="mb-6">
         <Link
-          href={`/clubfinance?orgId=${orgId}`}
+          href={`/club/finance?orgId=${orgId}`}
           className="inline-flex items-center gap-1 text-sm text-graphite hover:text-ink"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />

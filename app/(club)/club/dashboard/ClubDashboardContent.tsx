@@ -319,13 +319,13 @@ export default function ClubDashboardContent() {
             口コミ・レビュー管理から承認済みの声を確認できます。
           </p>
           <Link
-            href={withOrgQuery("/clubdashboard/reviews")}
+            href={withOrgQuery("/club/dashboard/reviews")}
             className="block w-full py-2 text-center text-sm font-bold text-ink border border-rule rounded hover:bg-mist transition-colors font-body"
           >
             口コミ・レビュー管理へ
           </Link>
           <Link
-            href={withOrgQuery("/clubmessages")}
+            href={withOrgQuery("/club/messages")}
             className="block w-full py-2 mt-2 text-center text-sm font-bold text-ink border border-rule rounded hover:bg-mist transition-colors font-body"
           >
             メッセージへ

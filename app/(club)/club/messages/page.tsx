@@ -145,7 +145,7 @@ export default function ClubMessagesPage() {
           <h1 className="text-lg font-bold text-ink truncate">メッセージ</h1>
         </div>
         <Link
-          href={withOrgQuery("/clubats")}
+          href={withOrgQuery("/club/ats")}
           className="shrink-0 inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-rule text-graphite text-sm hover:bg-mist transition-colors"
         >
           <ClipboardList className="w-5 h-5" aria-hidden="true" />

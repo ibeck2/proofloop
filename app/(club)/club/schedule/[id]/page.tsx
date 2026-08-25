@@ -301,7 +301,7 @@ export default function ClubSchedulePollDetailPage() {
   return (
     <div className="p-6 lg:p-10 max-w-4xl">
       <Link
-        href={withOrgIdQuery("/clubschedule", poll.organization_id)}
+        href={withOrgIdQuery("/club/schedule", poll.organization_id)}
         className="inline-flex items-center gap-1.5 text-sm text-graphite/70 hover:text-ink mb-4"
       >
         <ArrowLeft className="w-4 h-4" aria-hidden="true" />

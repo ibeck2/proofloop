@@ -258,9 +258,9 @@ export default function FinanceOverviewContent() {
           <p className="text-graphite text-sm mt-1">{orgName}・{period.name}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href={`/clubfinance/report?orgId=${orgId}`}><Button variant="outlineMuted" className="whitespace-nowrap">集計・Excel出力</Button></Link>
-          <Link href={`/clubfinance/budget?orgId=${orgId}`}><Button variant="outlineMuted" className="whitespace-nowrap">予算</Button></Link>
-          <Link href={`/clubfinance/settings?orgId=${orgId}`}><Button variant="outlineMuted" className="whitespace-nowrap">設定</Button></Link>
+          <Link href={`/club/finance/report?orgId=${orgId}`}><Button variant="outlineMuted" className="whitespace-nowrap">集計・Excel出力</Button></Link>
+          <Link href={`/club/finance/budget?orgId=${orgId}`}><Button variant="outlineMuted" className="whitespace-nowrap">予算</Button></Link>
+          <Link href={`/club/finance/settings?orgId=${orgId}`}><Button variant="outlineMuted" className="whitespace-nowrap">設定</Button></Link>
           {canManage && (
             <Button variant="primary" onClick={openNew} className="inline-flex items-center gap-2 whitespace-nowrap">
               <Plus className="w-5 h-5" aria-hidden="true" />取引を追加

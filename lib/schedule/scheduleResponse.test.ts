@@ -26,7 +26,7 @@ describe("responseBadgeClass", () => {
     expect(responseBadgeClass(null)).toBe(responseBadgeClass("unknown"));
   });
 
-  // このクラス文字列は app/(club)/clubschedule/[id]/page.tsx の
+  // このクラス文字列は app/(club)/club/schedule/[id]/page.tsx の
   // 「未選択」ボタン（myResponse !== v の分岐）にハードコードされているものと
   // 同じ値。両ファイルは共有シンボルで結合されていないため、ここで
   // リテラルとして固定し、responseBadgeClass の結果がこの値と衝突しない

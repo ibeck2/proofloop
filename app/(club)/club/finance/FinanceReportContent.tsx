@@ -124,7 +124,7 @@ export default function FinanceReportContent() {
         <div>
           <h1 className="text-2xl font-bold text-ink font-mincho">集計・レポート</h1>
           <p className="text-graphite text-sm mt-1">{orgName}・{period.name}</p>
-          <Link href={`/clubfinance?orgId=${orgId}`} className="text-sm text-ink underline">← 出納帳に戻る</Link>
+          <Link href={`/club/finance?orgId=${orgId}`} className="text-sm text-ink underline">← 出納帳に戻る</Link>
         </div>
         <Button variant="primary" onClick={handleExport} disabled={exporting} className="inline-flex items-center gap-2">
           <Download className="w-5 h-5" aria-hidden="true" />{exporting ? "生成中..." : "Excelで出力"}
