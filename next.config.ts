@@ -38,6 +38,88 @@ const nextConfig: NextConfig = {
         destination: "/guide/baito/simulator",
         permanent: true,
       },
+      {
+        // /club構造統一（2026-08-24）：clubXXXの13区分・16ページを/club/xxx配下へ移動。
+        // 恒久リダイレクト(308)で旧URL（ブックマーク・メール内リンク等）を新URLへ引き継ぐ。
+        source: "/clubdashboard",
+        destination: "/club/dashboard",
+        permanent: true,
+      },
+      {
+        source: "/clubdashboard/reviews",
+        destination: "/club/dashboard/reviews",
+        permanent: true,
+      },
+      {
+        source: "/clubats",
+        destination: "/club/ats",
+        permanent: true,
+      },
+      {
+        source: "/clubevents",
+        destination: "/club/events",
+        permanent: true,
+      },
+      {
+        source: "/clubfinance",
+        destination: "/club/finance",
+        permanent: true,
+      },
+      {
+        source: "/clubfinance/budget",
+        destination: "/club/finance/budget",
+        permanent: true,
+      },
+      {
+        source: "/clubfinance/report",
+        destination: "/club/finance/report",
+        permanent: true,
+      },
+      {
+        source: "/clubfinance/settings",
+        destination: "/club/finance/settings",
+        permanent: true,
+      },
+      {
+        source: "/clubmessages",
+        destination: "/club/messages",
+        permanent: true,
+      },
+      {
+        source: "/clubphotos",
+        destination: "/club/photos",
+        permanent: true,
+      },
+      {
+        source: "/clubposts",
+        destination: "/club/posts",
+        permanent: true,
+      },
+      {
+        source: "/clubprofile",
+        destination: "/club/profile",
+        permanent: true,
+      },
+      {
+        source: "/clubschedule",
+        destination: "/club/schedule",
+        permanent: true,
+      },
+      {
+        source: "/clubschedule/:id",
+        destination: "/club/schedule/:id",
+        permanent: true,
+      },
+      {
+        source: "/clubsettings/members",
+        destination: "/club/settings/members",
+        permanent: true,
+      },
+      {
+        source: "/clubtasks",
+        destination: "/club/tasks",
+        permanent: true,
+      },
     ];
   },
 };
