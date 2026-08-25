@@ -21,18 +21,18 @@ import {
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
 
 export const CLUB_NAV_LINKS: Array<{ href: string; label: string; Icon: LucideIcon; exact?: boolean }> = [
-  { href: "/clubdashboard", label: "ダッシュボードホーム", Icon: LayoutDashboard, exact: true },
-  { href: "/clubprofile", label: "プロフィール編集", Icon: Pencil, exact: true },
-  { href: "/clubsettings/members", label: "メンバー管理", Icon: Users, exact: true },
-  { href: "/clubats", label: "入会応募者管理", Icon: ClipboardList, exact: true },
-  { href: "/clubmessages", label: "メッセージ", Icon: Mail, exact: true },
-  { href: "/clubtasks", label: "タスク管理", Icon: Kanban, exact: true },
-  { href: "/clubschedule", label: "日程調整", Icon: CalendarClock, exact: false },
-  { href: "/clubfinance", label: "会計・財務", Icon: Wallet, exact: true },
-  { href: "/clubposts", label: "タイムライン投稿", Icon: Megaphone, exact: true },
-  { href: "/clubevents", label: "イベント管理", Icon: CalendarDays, exact: true },
-  { href: "/clubphotos", label: "フォトギャラリー管理", Icon: Images, exact: true },
-  { href: "/clubdashboard/reviews", label: "口コミ・レビュー管理", Icon: Star, exact: true },
+  { href: "/club/dashboard", label: "ダッシュボードホーム", Icon: LayoutDashboard, exact: true },
+  { href: "/club/profile", label: "プロフィール編集", Icon: Pencil, exact: true },
+  { href: "/club/settings/members", label: "メンバー管理", Icon: Users, exact: true },
+  { href: "/club/ats", label: "入会応募者管理", Icon: ClipboardList, exact: true },
+  { href: "/club/messages", label: "メッセージ", Icon: Mail, exact: true },
+  { href: "/club/tasks", label: "タスク管理", Icon: Kanban, exact: true },
+  { href: "/club/schedule", label: "日程調整", Icon: CalendarClock, exact: false },
+  { href: "/club/finance", label: "会計・財務", Icon: Wallet, exact: true },
+  { href: "/club/posts", label: "タイムライン投稿", Icon: Megaphone, exact: true },
+  { href: "/club/events", label: "イベント管理", Icon: CalendarDays, exact: true },
+  { href: "/club/photos", label: "フォトギャラリー管理", Icon: Images, exact: true },
+  { href: "/club/dashboard/reviews", label: "口コミ・レビュー管理", Icon: Star, exact: true },
 ];
 
 function linkClassFor(pathname: string | null, path: string, exact?: boolean): string {
