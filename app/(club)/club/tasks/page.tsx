@@ -80,7 +80,7 @@ const PRIORITY_OPTIONS = [
 ] as const;
 
 /**
- * ステータスの配色は clubats のファネル配色と同じ言語を使う：
+ * ステータスの配色は club/ats のファネル配色と同じ言語を使う：
  * 未対応＝紺の最も薄い階調、進行中＝中間階調、完了＝ink（最終形）＋チェックアイコン。
  * components/home/OrganizationField.tsx で使っている4階調のうちの2つを流用する。
  */

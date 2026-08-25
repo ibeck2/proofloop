@@ -663,7 +663,7 @@ function arrow(s, x, y, w, { color = C.seal, both = false, back = false } = {}) 
   const rows = [
     { head: "B2C ／ 学生の流入", color: C.seal, items: "/gpa（GPA計算機・主要SEO施策）　/guide（新入生ガイドハブ）　/guide/credits・money・living-alone・circle・study-abroad　/baito（バイト・インターン）　/baito/simulator・study-abroad/recommend（診断＝拡散フック）" },
     { head: "共通 ／ 学生のリテンション", color: C.ink, items: "/search（団体を探す）　/organizations/[id]（団体ページ・2,421件）　/timeline　/schedule　/classinfo（授業レビュー）　/mypage" },
-    { head: "B2B ／ 学生団体のリテンション", color: C.ink, items: "/clubdashboard　/clubtasks　/clubevents　/clubats（採用）　/clubfinance（会計・財務＝今月リリース）　/clubposts　/clubmessages　/clubphotos　/clubprofile　/clubsettings" },
+    { head: "B2B ／ 学生団体のリテンション", color: C.ink, items: "/club/dashboard　/club/tasks　/club/events　/club/ats（採用）　/club/finance（会計・財務＝今月リリース）　/club/posts　/club/messages　/club/photos　/club/profile　/club/settings" },
     { head: "B2B ／ 企業（キャッシュポイント）", color: C.seal, items: "/companydashboard　/companysearch（団体検索）　/companymessage　※ここはまだ育てていない" },
     { head: "獲得・運営", color: C.rule, items: "/for-clubs（団体向けLP）　/manual（運営マニュアル）　/signup・/login・/invite/[token]　/admin（運営管理）" },
   ];

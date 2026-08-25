@@ -85,7 +85,7 @@ ProofLoopは「**学生個人向けメディア（B2C・集客）**」と「**�
 
 新規ページ・コンポーネントは既存の `/guide` 配下のトーンとこのトークンに必ず合わせること。**色を足す前に既存6色で表現できないか必ず検討する。** `tailwind.config.ts` に残る旧色エイリアスは使わない。仕様は `docs/superpowers/specs/2026-07-23-ui-identity-design.md`。
 
-**例外（2026-08-19）**：`/clubtasks`のタスク種別（自由入力のカテゴリ）ラベルの色分けだけは、上記6色とは独立した専用パレット（`lib/tasks/taskCategoryColor.ts`の`CATEGORY_PALETTE`、8色）を使う。種別は開放的な自由入力のため6色では意味のある区別ができず、種別ごとの視覚的な判別が機能要件だったための限定的な拡張。ink・seal等の既存トークンの意味は変更していない。詳細は`docs/superpowers/specs/2026-08-19-clubtasks-ui-polish-design.md`§3.5。
+**例外（2026-08-19）**：`/club/tasks`のタスク種別（自由入力のカテゴリ）ラベルの色分けだけは、上記6色とは独立した専用パレット（`lib/tasks/taskCategoryColor.ts`の`CATEGORY_PALETTE`、8色）を使う。種別は開放的な自由入力のため6色では意味のある区別ができず、種別ごとの視覚的な判別が機能要件だったための限定的な拡張。ink・seal等の既存トークンの意味は変更していない。詳細は`docs/superpowers/specs/2026-08-19-clubtasks-ui-polish-design.md`§3.5。
 
 **深紅の「1画面2箇所まで」は、利用者に見える面（B2C・LP・団体/企業の管理画面）に対する制約。** ブランドの「印」を薄めないための規律なので、`/admin` 配下の運営内部ツールには適用しない。運営画面では深紅を**危険信号**として使う（例：`/admin/claims` の「要確認」バッジ、共有ハンドルの警告枠）。危険な項目が並ぶほど赤が増えるのは正しい挙動で、ここを抑えると審査画面としての機能が損なわれる。
 
@@ -107,8 +107,11 @@ ProofLoopは「**学生個人向けメディア（B2C・集客）**」と「**�
 > ⚠️ **2026-08-23、`/baito`・`/gpa`を`/guide`配下（`/guide/baito`・`/guide/gpa`）へURL移動した**（`/guide`構造統一）。旧URLは`next.config.ts`の`redirects()`で恒久リダイレクト(308)を設定済み。外部サービス（GSC・Ahrefs等）の分析設定やスプレッドシート等に旧URLが残っている場合は新URLに読み替えること。
 
 ### B2B：団体管理OS・企業向け（実装済み）
-- 学生団体側：`/clubdashboard` `/clubtasks` `/clubevents` `/clubats` `/clubposts` `/clubmessages` `/clubphotos` `/clubprofile` `/clubsettings/members`
-  ／`/clubfinance` **会計・財務** ✅2026-07-26 本番稼働（出納帳・費目/事業タグ設定・費目別予算・予算対比・領収書写真・Excel出力）
+- 学生団体側：`/club/dashboard` `/club/tasks` `/club/events` `/club/ats` `/club/posts` `/club/messages` `/club/photos` `/club/profile` `/club/settings/members`
+  ／`/club/finance` **会計・財務** ✅2026-07-26 本番稼働（出納帳・費目/事業タグ設定・費目別予算・予算対比・領収書写真・Excel出力）
+
+> ⚠️ **2026-08-24、`/clubXXX`（13区分・16ページ）を`/club`配下（`/club/dashboard`等）へURL移動した**（`/club`構造統一）。旧URLは`next.config.ts`の`redirects()`で恒久リダイレクト(308)を設定済み。外部サービスの分析設定やスプレッドシート等に旧URL（`/clubdashboard`等）が残っている場合は新URLに読み替えること。
+
 - 企業側：`/companydashboard` `/companysearch` `/companymessage`
 - 学生個人：`/mypage`（`/messages` `/selection`）`/timeline` `/schedule` `/classinfo` `/search` `/organizations/[id]`
 - 参加・招待：`/signup` `/login` `/invite/[token]` `/events/[id]` ／`/claim/[token]` **掲載団体の引き取り** ✅2026-08-09 実装（トークン単回使用・90日期限・危険信号スクリーニング。`robots.ts` で除外）
