@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { Filter } from "lucide-react";
 import SearchOrgCard from "@/components/SearchOrgCard";
@@ -9,24 +9,13 @@ import { useSavedOrganizations } from "@/hooks/useSavedOrganizations";
 import { supabase } from "@/lib/supabase";
 import { UNIVERSITY_OPTIONS } from "@/constants/universities";
 import { summarizeSearchResults } from "@/lib/organizations/searchResultSummary";
+import { appendSearchPage, searchRange, type SearchPageResult } from "@/lib/organizations/searchPage";
+import { DIRECTORY_CATEGORIES, OPERATIONS_ORGANIZATION_ID } from "@/lib/organizations/directory";
 
-const CATEGORIES = [
-  "運動系（スポーツ・アウトドア）",
-  "文化系（音楽・演劇・アート）",
-  "学術・研究（ゼミ・研究会・勉強会）",
-  "ビジネス・キャリア（起業・就活）",
-  "国際交流・語学",
-  "ボランティア・NPO",
-  "イベント・企画（インカレ・学園祭等）",
-  "メディア・出版",
-  "趣味・その他",
-] as const;
+const CATEGORIES = DIRECTORY_CATEGORIES.map(({ category }) => category);
 
 /** キーワード入力が止まってから問い合わせるまでの待ち時間 */
 const KEYWORD_DEBOUNCE_MS = 400;
-
-/** 1回に取得する件数。PostgREST 側の上限と揃えている */
-const PAGE_SIZE = 1000;
 
 export type OrgSearchRow = {
   id: string;
@@ -44,6 +33,12 @@ export type OrgSearchRow = {
 
 export default function SearchPage() {
   const searchParams = useSearchParams();
+  // 同じ検索ページへ別の条件で遷移したときにも、表示と取得位置を初期化する。
+  return <SearchView key={searchParams.toString()} />;
+}
+
+function SearchView() {
+  const searchParams = useSearchParams();
   const initialQ = searchParams.get("q") ?? "";
   const initialUniversity = searchParams.get("university");
   const initialCategory = searchParams.get("category");
@@ -53,67 +48,74 @@ export default function SearchPage() {
   const [selectedCategories, setSelectedCategories] = useState<string[]>(
     initialCategory ? [initialCategory] : []
   );
-  // 条件に一致する総数。返却行数の上限で orgs.length と食い違うため別に持つ
-  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [selectedUniversities, setSelectedUniversities] = useState<string[]>(
     initialUniversity ? [initialUniversity] : []
   );
-  const [orgs, setOrgs] = useState<OrgSearchRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [results, setResults] = useState<SearchPageResult<OrgSearchRow> | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const request = useRef<AbortController | null>(null);
   const { savedOrgIds, toggle: toggleSavedOrg } = useSavedOrganizations();
 
-  const fetchOrgs = useCallback(async () => {
-    setLoading(true);
-    const trimmedKeyword = appliedKeyword.trim();
+  const fetchOrgs = useCallback(async (previous: SearchPageResult<OrgSearchRow> | null = null) => {
+    // 絞り込み直前の応答が遅れて届いても、新しい条件の結果には混ぜない。
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
+    if (!previous) setResults(null);
+    setStatus("loading");
 
-    let query = supabase
-      .from("organizations")
-      // count を取るのは、返却行数に上限があって総数が分からなくなるため。
-      // PostgREST は打ち切っても Content-Range に総数を載せてくれる
-      .select(
-        "id, name, university, category, description, logo_url, member_count, activity_frequency, is_intercollege, target_grades, selection_process",
-        { count: "exact" }
-      )
-      // トップページの件数は承認済みのみを数えている。ここで揃えないと、
-      // 「440件」と書いたリンクの先で違う件数が出る。
-      .eq("is_approved", true);
+    try {
+      const trimmedKeyword = appliedKeyword.trim();
 
-    if (trimmedKeyword) {
-      const escaped = trimmedKeyword.replace(/'/g, "''");
-      const pattern = `%${escaped}%`;
-      // トップの検索ボックスは「大学名・団体名で探す」と書いてあるので、大学名も対象に含める。
-      query = query.or(
-        `name.ilike.${pattern},description.ilike.${pattern},university.ilike.${pattern}`
-      );
-    }
-    if (selectedCategories.length > 0) {
-      query = query.in("category", selectedCategories);
-    }
-    if (selectedUniversities.length > 0) {
-      query = query.in("university", selectedUniversities);
-    }
+      let query = supabase
+        .from("organizations")
+        // count を取るのは、返却行数に上限があって総数が分からなくなるため。
+        // PostgREST は打ち切っても Content-Range に総数を載せてくれる
+        .select(
+          "id, name, university, category, description, logo_url, member_count, activity_frequency, is_intercollege, target_grades, selection_process",
+          { count: "exact" }
+        )
+        // トップページの件数は承認済みのみを数えている。ここで揃えないと、
+        // 「440件」と書いたリンクの先で違う件数が出る。
+        .eq("is_approved", true)
+        .neq("id", OPERATIONS_ORGANIZATION_ID);
 
-    const { data, error, count } = await query
-      .order("name", { ascending: true })
-      // 上限は PostgREST 側にもあるが、コードに書いていないと
-      // 「なぜ1,000件で切れるのか」が読んでも分からない
-      .range(0, PAGE_SIZE - 1);
+      if (trimmedKeyword) {
+        const escaped = trimmedKeyword.replace(/'/g, "''");
+        const pattern = `%${escaped}%`;
+        // トップの検索ボックスは「大学名・団体名で探す」と書いてあるので、大学名も対象に含める。
+        query = query.or(
+          `name.ilike.${pattern},description.ilike.${pattern},university.ilike.${pattern}`
+        );
+      }
+      if (selectedCategories.length > 0) {
+        query = query.in("category", selectedCategories);
+      }
+      if (selectedUniversities.length > 0) {
+        query = query.in("university", selectedUniversities);
+      }
 
-    if (error) {
+      const { data, error, count } = await query
+        .order("name", { ascending: true })
+        // 同じ名前の団体でもページ境界で順序が入れ替わらないようにする。
+        .order("id", { ascending: true })
+        .range(...searchRange(previous?.nextOffset ?? 0))
+        .abortSignal(signal);
+
+      if (signal.aborted) return;
+      if (error) throw error;
+      setResults(appendSearchPage(previous, (data as OrgSearchRow[]) ?? [], count));
+      setStatus("ready");
+    } catch (error) {
+      if (signal.aborted) return;
       console.error("organizations fetch error:", error);
-      setOrgs([]);
-      setTotalCount(null);
-    } else {
-      const rows = (data as OrgSearchRow[]) ?? [];
-      setOrgs(rows);
-      setTotalCount(count ?? null);
+      // 追加読み込みに失敗した場合、既存カードと再試行する位置は残す。
+      setStatus("error");
     }
-    setLoading(false);
   }, [appliedKeyword, selectedCategories, selectedUniversities]);
 
-  // 1文字打つたびに問い合わせない。この検索は承認済み2,400件超を丸ごと返すため
-  // 1回あたり約640kBあり、「テニス」と打つだけで3回・2MB近くを撃っていた。
-  // 打ち終わってから投げる。
+  // キーワードは入力が止まってから問い合わせる。
   useEffect(() => {
     if (keyword === appliedKeyword) return;
     const timer = setTimeout(() => setAppliedKeyword(keyword), KEYWORD_DEBOUNCE_MS);
@@ -121,7 +123,8 @@ export default function SearchPage() {
   }, [keyword, appliedKeyword]);
 
   useEffect(() => {
-    fetchOrgs();
+    void fetchOrgs();
+    return () => request.current?.abort();
   }, [fetchOrgs]);
 
   // 「検索する」は待たせない。入力が反映済みなら同じ条件でも撃ち直す。
@@ -130,9 +133,10 @@ export default function SearchPage() {
     else setAppliedKeyword(keyword);
   };
 
+  const orgs = results?.rows ?? [];
   const resultSummary = summarizeSearchResults({
     shown: orgs.length,
-    total: totalCount,
+    total: results?.total ?? null,
   });
 
   const toggleCategory = (cat: string) => {
@@ -159,13 +163,13 @@ export default function SearchPage() {
                 <p className="text-ink font-bold mb-3">キーワード</p>
                 <Input
                   type="text"
-                  placeholder="団体名・説明で検索"
+                  placeholder="大学名・団体名・説明で検索"
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
                   className="w-full"
                 />
                 <p className="text-graphite text-xs mt-2">
-                  団体名または活動内容で部分一致検索します
+                  大学名・団体名・活動内容の一部で検索できます
                 </p>
               </div>
               {/* University Filter */}
@@ -227,9 +231,11 @@ export default function SearchPage() {
               <p className="text-graphite text-sm mb-4">大学生活を彩る団体を見つけよう</p>
             </div>
             <div className="mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div className="text-graphite text-sm">
-                {loading ? (
-                  "検索中..."
+              <div className="text-graphite text-sm" role="status">
+                {!results ? (
+                  status === "loading" ? "検索中..." : null
+                ) : results.total === null ? (
+                  `${resultSummary.shown}件を表示`
                 ) : (
                   <>
                     全 <span className="font-numeric tabular-nums">{resultSummary.total}</span> 件の団体
@@ -237,7 +243,7 @@ export default function SearchPage() {
                       <span className="text-graphite/70">
                         （うち
                         <span className="font-numeric tabular-nums">{resultSummary.shown}</span>
-                        件を表示。絞り込むと残りも見られます）
+                        件を表示）
                       </span>
                     )}
                   </>
@@ -245,7 +251,7 @@ export default function SearchPage() {
               </div>
             </div>
 
-            {loading ? (
+            {!results && status === "loading" ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
                 {[1, 2, 3, 4, 5, 6].map((i) => (
                   <article key={i} className="bg-paper border border-rule rounded-lg overflow-hidden animate-pulse">
@@ -263,7 +269,7 @@ export default function SearchPage() {
                   </article>
                 ))}
               </div>
-            ) : orgs.length === 0 ? (
+            ) : !results ? null : orgs.length === 0 ? (
               <p className="text-graphite text-center py-12 border border-rule rounded-lg bg-mist">
                 条件に一致する団体が見つかりませんでした。キーワード、大学、カテゴリを変えて検索してみてください。
               </p>
@@ -289,6 +295,26 @@ export default function SearchPage() {
                 ))}
               </div>
             )}
+            {status === "error" ? (
+              <div className="mt-8 text-center space-y-4">
+                <p role="alert" className="text-graphite text-sm">
+                  {results ? "続きの団体を読み込めませんでした。" : "団体を検索できませんでした。"}
+                </p>
+                <Button variant="outlineMuted" onClick={() => fetchOrgs(results)}>
+                  再試行する
+                </Button>
+              </div>
+            ) : results && results.nextOffset !== null ? (
+              <div className="mt-8 text-center">
+                <Button
+                  variant="outlineMuted"
+                  disabled={status === "loading" || keyword !== appliedKeyword}
+                  onClick={() => fetchOrgs(results)}
+                >
+                  {status === "loading" ? "読み込み中..." : "さらに表示"}
+                </Button>
+              </div>
+            ) : null}
           </section>
         </div>
       </main>

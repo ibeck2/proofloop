@@ -12,10 +12,10 @@ describe("resolvePermissions", () => {
     });
   });
 
-  it("limited はメンバー管理と応募者管理だけを止める", () => {
+  it("limited は掲載・投稿・メンバー管理・応募者管理を止める", () => {
     expect(resolvePermissions("limited")).toEqual({
-      can_edit_profile: true,
-      can_manage_posts: true,
+      can_edit_profile: false,
+      can_manage_posts: false,
       can_manage_finance: true,
       can_manage_members: false,
       can_manage_applications: false,

@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { SITE_URL } from "@/lib/site-url";
 import { buildOrgDescription, buildOrgTitle } from "@/lib/organizations/pageMetadata";
-import { organizationCacheTag } from "@/lib/organizations/paths";
+import { organizationCacheTag, organizationPagePath } from "@/lib/organizations/paths";
 import OrganizationDetailClient, { type OrgDetailData } from "./OrganizationDetailClient";
 import ListingNotice from "@/components/legal/ListingNotice";
 import type { OrganizationClaimStatus } from "@/lib/claims/types";
@@ -118,7 +118,7 @@ type OrganizationPageData = {
  */
 const loadFromDatabase = async (id: string): Promise<OrganizationPageData> => {
   const [orgResult, eventsResult, photosResult, reviewsResult] = await Promise.all([
-    supabase.from("organizations").select(ORG_COLUMNS).eq("id", id).single(),
+    supabase.from("organizations").select(ORG_COLUMNS).eq("id", id).eq("is_approved", true).single(),
     supabase
       .from("events")
       .select("id, organization_id, title, event_date, location, description")
@@ -181,6 +181,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
+  if (!organizationPagePath(id)) notFound();
   const { org } = await getOrganizationPageData(id);
 
   // 取得できないときは既定のメタデータに任せる（notFound はページ本体で扱う）
@@ -211,6 +212,7 @@ export default async function OrganizationPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  if (!organizationPagePath(id)) notFound();
   const { org, events, photos, reviews } = await getOrganizationPageData(id);
 
   // ここに来る null は「団体が存在しない」だけ（取得の失敗は loadFromDatabase が投げる）。

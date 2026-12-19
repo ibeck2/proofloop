@@ -1,5 +1,6 @@
 "use client";
 
+import { studyYears } from "@/lib/auth/studyYears";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
@@ -24,24 +25,6 @@ type ProfileRow = {
   contact_email?: string | null;
 };
 
-const ADMISSION_YEAR_OPTIONS = [
-  { value: "", label: "選択してください" },
-  { value: "2026", label: "2026年度" },
-  { value: "2025", label: "2025年度" },
-  { value: "2024", label: "2024年度" },
-  { value: "2023", label: "2023年度" },
-  { value: "2022", label: "2022年度" },
-];
-
-const GRADUATION_YEAR_OPTIONS = [
-  { value: "", label: "選択してください" },
-  { value: "2030", label: "2030年度" },
-  { value: "2029", label: "2029年度" },
-  { value: "2028", label: "2028年度" },
-  { value: "2027", label: "2027年度" },
-  { value: "2026", label: "2026年度" },
-];
-
 export default function MypageProfilePage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -53,6 +36,7 @@ export default function MypageProfilePage() {
   const [faculty, setFaculty] = useState("");
   const [admissionYear, setAdmissionYear] = useState("");
   const [graduationYear, setGraduationYear] = useState("");
+  const years = studyYears(new Date(), admissionYear, graduationYear);
   const [isProfileSaving, setIsProfileSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -360,10 +344,9 @@ export default function MypageProfilePage() {
               onChange={(e) => setAdmissionYear(e.target.value)}
               className="w-full border border-rule rounded px-3 py-2 text-graphite focus:ring-1 focus:ring-ink focus:border-ink"
             >
-              {ADMISSION_YEAR_OPTIONS.map((opt) => (
-                <option key={opt.value || "blank"} value={opt.value}>
-                  {opt.label}
-                </option>
+              <option value="">選択してください</option>
+              {years.admission.map(year => (
+                <option key={year} value={year}>{year}年度</option>
               ))}
             </select>
           </div>
@@ -377,10 +360,9 @@ export default function MypageProfilePage() {
               onChange={(e) => setGraduationYear(e.target.value)}
               className="w-full border border-rule rounded px-3 py-2 text-graphite focus:ring-1 focus:ring-ink focus:border-ink"
             >
-              {GRADUATION_YEAR_OPTIONS.map((opt) => (
-                <option key={opt.value || "blank"} value={opt.value}>
-                  {opt.label}
-                </option>
+              <option value="">選択してください</option>
+              {years.graduation.map(year => (
+                <option key={year} value={year}>{year}年度</option>
               ))}
             </select>
           </div>

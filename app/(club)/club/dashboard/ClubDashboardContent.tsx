@@ -16,6 +16,7 @@ import { supabase } from "@/lib/supabase";
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
 import { COLORS, DARK_COLORS } from "@/lib/design/tokens";
 import { useTheme } from "@/contexts/ThemeContext";
+import ClubIntakeControl from "../ClubIntakeControl";
 
 function startOfMonthISO(): string {
   const d = new Date();
@@ -219,12 +220,14 @@ export default function ClubDashboardContent() {
         </div>
         <Link
           className="inline-flex items-center justify-center gap-2 bg-ink hover:bg-ink/90 text-paper px-6 py-3 rounded shadow-sm transition-all hover:shadow-md whitespace-nowrap font-bold text-sm font-body"
-          href="/schedule"
+          href={withOrgQuery("/club/events")}
         >
           <Plus className="w-5 h-5" aria-hidden="true" />
           新しい新歓イベントを登録する
         </Link>
       </div>
+
+      <ClubIntakeControl />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
         <div className="bg-paper p-8 rounded shadow-sm border border-rule">
@@ -323,6 +326,12 @@ export default function ClubDashboardContent() {
             className="block w-full py-2 text-center text-sm font-bold text-ink border border-rule rounded hover:bg-mist transition-colors font-body"
           >
             口コミ・レビュー管理へ
+          </Link>
+          <Link
+            href={withOrgQuery("/club/ats")}
+            className="block w-full py-2 mt-2 text-center text-sm font-bold text-ink border border-rule rounded hover:bg-mist transition-colors font-body"
+          >
+            入会応募者管理へ
           </Link>
           <Link
             href={withOrgQuery("/club/messages")}

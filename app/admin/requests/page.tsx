@@ -4,9 +4,11 @@ import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
+import { proofLink } from "@/lib/organizations/proofLink";
 import { supabase } from "@/lib/supabase";
 import { formatSupabaseError } from "@/lib/supabaseErrorMessage";
 import { Button } from "@/components/ui";
+import { approvePendingRequest, rejectPendingRequest } from "@/lib/email/reviewRequestClient";
 
 type AdminRequestRow = {
   id: string;
@@ -19,19 +21,7 @@ type AdminRequestRow = {
   created_at: string;
   new_org_name: string | null;
   new_org_university: string | null;
-  // Joinで取得する申請者情報（profiles）
-  profiles?:
-    | {
-        full_name: string | null;
-        university: string | null;
-        contact_email: string | null;
-      }
-    | Array<{
-        full_name: string | null;
-        university: string | null;
-        contact_email: string | null;
-      }>
-    | null;
+  profiles?: { full_name: string | null; university: string | null } | null;
   // Joinで取得する対象団体情報（organizations）
   organizations?:
     | {
@@ -79,6 +69,7 @@ export default function AdminRequestsPage() {
   const [sessionChecked, setSessionChecked] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [requests, setRequests] = useState<AdminRequestRow[]>([]);
   const [actionId, setActionId] = useState<string | null>(null);
 
@@ -95,24 +86,11 @@ export default function AdminRequestsPage() {
         return;
       }
 
-      const { data: profileRows, error: profileError } = await supabase
-        .from("profiles")
-        .select("id, role, full_name, display_name, university")
-        .eq("id", user.id)
-        .limit(1);
-
+      const { data: admin, error } = await supabase.rpc("is_system_admin");
       if (cancelled) return;
-      if (profileError || !profileRows || profileRows.length === 0) {
-        setIsAdmin(false);
-        setSessionChecked(true);
-        router.replace("/");
-        return;
-      }
-
-      const role = (profileRows[0] as { role?: string }).role;
-      setIsAdmin(role === "admin");
+      setIsAdmin(!error && admin === true);
       setSessionChecked(true);
-      if (role !== "admin") router.replace("/");
+      if (error || admin !== true) router.replace("/");
     })();
 
     return () => {
@@ -122,27 +100,26 @@ export default function AdminRequestsPage() {
 
   const loadPending = useCallback(async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const { data, error } = await supabase
         .from("organization_admin_requests")
         .select(
-          "*, profiles(full_name,university,contact_email), organizations(name)"
+          "id,organization_id,user_id,sns_type,proof_link,message,status,created_at,new_org_name,new_org_university,organizations(name)"
         )
         .eq("status", "pending")
         .order("created_at", { ascending: false });
 
       if (error) throw error;
-      setRequests((data as AdminRequestRow[]) ?? []);
-    } catch (err) {
-      // Supabase の PostgREST エラーは { message, details, hint } を含むため分解して出す
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const e: any = err;
-      console.error(
-        "fetch error:",
-        e?.message || err,
-        e?.details,
-        e?.hint
-      );
+      // 023 の user_id は auth.users 参照のため、profiles と直接結合しない。
+      const pending = (data as AdminRequestRow[]) ?? [];
+      const { data: rows, error: profileError } = await supabase.rpc("pending_club_request_profiles");
+      if (profileError) throw profileError;
+      type Applicant = { id: string; full_name: string | null; university: string | null };
+      const byId = new Map(((rows ?? []) as Applicant[]).map((profile) => [profile.id, profile]));
+      setRequests(pending.map((row) => ({ ...row, profiles: byId.get(row.user_id) ?? null })));
+    } catch {
+      setLoadFailed(true);
       setRequests([]);
     } finally {
       setLoading(false);
@@ -158,11 +135,11 @@ export default function AdminRequestsPage() {
       if (!isAdmin) return;
       setActionId(requestId);
       try {
-        const { error } = await supabase
-          .from("organization_admin_requests")
-          .update({ status: "rejected" })
-          .eq("id", requestId);
-        if (error) throw error;
+        if (!(await rejectPendingRequest(requestId))) {
+          toast.warning("却下できませんでした。申請の状態を再確認してください。");
+          await loadPending();
+          return;
+        }
         setRequests((prev) => prev.filter((r) => r.id !== requestId));
         toast.success("申請を却下しました");
       } catch (err) {
@@ -171,7 +148,7 @@ export default function AdminRequestsPage() {
         setActionId(null);
       }
     },
-    [isAdmin]
+    [isAdmin, loadPending]
   );
 
   const handleApprove = useCallback(
@@ -179,112 +156,23 @@ export default function AdminRequestsPage() {
       if (!isAdmin) return;
       setActionId(request.id);
       try {
-        // RPC に一元化（organizations / organization_admin_requests を含む更新は RPC 側で実行）
-        const { data: approveData, error } = await supabase.rpc("approve_admin_request", {
-          target_request_id: request.id,
-        });
-        if (error) {
-          console.error(
-            "Approve RPC error:",
-            formatSupabaseError(error),
-            error
-          );
-          toast.error(`承認に失敗しました: ${formatSupabaseError(error)}`);
+        const result = await approvePendingRequest(request.id);
+        if (result === "unknown") {
+          toast.warning("承認結果を確認できませんでした。最新の申請一覧をご確認ください。");
+          await loadPending();
           return;
         }
-
-        // 将来の互換: RPC が例外を投げず { ok: false } を返す場合
-        if (
-          approveData &&
-          typeof approveData === "object" &&
-          "ok" in approveData &&
-          (approveData as { ok?: boolean }).ok === false
-        ) {
-          const detail = JSON.stringify(approveData);
-          console.error("Approve returned ok=false:", detail);
-          toast.error(`承認に失敗しました: ${detail}`);
-          return;
-        }
-
         setRequests((prev) => prev.filter((r) => r.id !== request.id));
-
-        // 承認通知メール（ベストエフォート：失敗しても DB はロールバックしない）
-        const profilesRow = normalizeFirst(request.profiles);
-        const organizationsRow = normalizeFirst(request.organizations);
-        const organizationNameForMail =
-          request.organization_id && organizationsRow?.name?.trim()
-            ? organizationsRow.name.trim()
-            : (request.new_org_name?.trim() ?? "団体");
-        const notifyEmail = profilesRow?.contact_email?.trim();
-
-        const toastAfterApproval = (
-          emailSent: boolean,
-          skipped: boolean,
-          emailNote?: string
-        ) => {
-          if (emailSent) {
-            toast.success("申請を承認し、通知メールを送信しました。");
-            return;
-          }
-          if (!notifyEmail) {
-            toast.success(
-              "申請を承認しました（申請者の連絡用メールが未登録のため通知メールは送っていません）。"
-            );
-            return;
-          }
-          if (skipped) {
-            toast.success(
-              "申請を承認しました（メール送信はスキップされました。開発時は RESEND_API_KEY を設定してください）。"
-            );
-            return;
-          }
-          toast.success(
-            `申請を承認しました（通知メールの送信に失敗しました。承認処理は完了しています。${emailNote ? ` ${emailNote}` : ""}）`
-          );
-        };
-
-        if (notifyEmail) {
-          try {
-            const res = await fetch("/api/emails/approve", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                email: notifyEmail,
-                applicantName: profilesRow?.full_name?.trim() || "名前未設定",
-                organizationName: organizationNameForMail,
-              }),
-            });
-            let payload: Record<string, unknown> = {};
-            try {
-              payload = (await res.json()) as Record<string, unknown>;
-            } catch {
-              /* ignore */
-            }
-            if (!res.ok) {
-              console.error("Approve notification email HTTP error:", res.status, payload);
-              toastAfterApproval(false, false, `HTTP ${res.status}`);
-              return;
-            }
-            const emailSent = payload.emailSent === true;
-            const skipped = payload.skipped === true;
-            const msg =
-              typeof payload.message === "string" ? payload.message : undefined;
-            toastAfterApproval(emailSent, skipped, msg);
-          } catch (err) {
-            console.error("Approve notification email fetch error:", err);
-            toastAfterApproval(false, false);
-          }
+        if (result === "notified") {
+          toast.success("申請を承認し、通知メールの送信を受け付けました。");
         } else {
-          toastAfterApproval(false, false);
+          toast.warning("申請は承認済みです。通知メールの送信は確認できませんでした。");
         }
-      } catch (err) {
-        console.error("Approve catch error:", formatSupabaseError(err), err);
-        toast.error(`承認に失敗しました: ${formatSupabaseError(err)}`);
       } finally {
         setActionId(null);
       }
     },
-    [isAdmin]
+    [isAdmin, loadPending]
   );
 
   if (!sessionChecked) {
@@ -318,6 +206,11 @@ export default function AdminRequestsPage() {
 
         {loading ? (
           <p className="text-graphite/70">読み込み中...</p>
+        ) : loadFailed ? (
+          <div role="alert">
+            <p>申請一覧を読み込めませんでした。</p>
+            <Button type="button" variant="outlineMuted" onClick={loadPending}>再読み込み</Button>
+          </div>
         ) : requests.length === 0 ? (
           <div className="py-12 text-center border border-dashed border-rule rounded-lg bg-paper">
             <p className="text-graphite/70 font-medium">審査中の申請はありません</p>
@@ -336,6 +229,7 @@ export default function AdminRequestsPage() {
                   ? organizations.name
                   : r.new_org_name ?? "（団体名なし）";
 
+              const link = proofLink(r.proof_link);
               const snsType = r.sns_type ?? "";
               const snsHandle = r.proof_link ? extractHandleFromProofLink(r.proof_link, snsType) : null;
 
@@ -348,7 +242,7 @@ export default function AdminRequestsPage() {
                       </p>
                       <div className="mt-1">
                         <p className="text-sm font-bold text-ink truncate">
-                          申請者: {applicantName}
+                          申請者　{profiles ? applicantName : "プロフィールを確認できません。再読み込みしてください。"}
                         </p>
                         {applicantUniversity && (
                           <p className="text-xs text-graphite/70">大学: {applicantUniversity}</p>
@@ -367,14 +261,14 @@ export default function AdminRequestsPage() {
                             </span>
                           ) : null}
                         </div>
-                        <a
-                          href={r.proof_link}
+                        {link ? <a
+                          href={link}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-ink text-sm font-medium hover:underline break-all"
                         >
                           {r.proof_link}
-                        </a>
+                        </a> : <p role="alert" className="text-sm">本人確認リンクを確認できません。再申請を依頼してください。</p>}
                       </div>
 
                       {r.message && r.message.trim() && (
@@ -390,16 +284,16 @@ export default function AdminRequestsPage() {
                         type="button"
                         variant="primary"
                         size="sm"
-                        disabled={actionId === r.id}
+                        disabled={actionId !== null || !link || !profiles}
                         onClick={() => handleApprove(r)}
                       >
-                        {actionId === r.id ? "承認中..." : "承認"}
+                        {actionId === r.id ? "処理中..." : "承認"}
                       </Button>
                       <Button
                         type="button"
                         variant="outlineMuted"
                         size="sm"
-                        disabled={actionId === r.id}
+                        disabled={actionId !== null}
                         onClick={() => handleReject(r.id)}
                       >
                         {actionId === r.id ? "処理中..." : "却下"}

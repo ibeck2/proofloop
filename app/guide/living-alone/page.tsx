@@ -587,10 +587,10 @@ export default function LivingAloneGuidePage() {
         <section className="bg-ink p-8 flex flex-col md:flex-row items-center gap-6 justify-between">
           <div className="flex flex-col gap-2">
             <h2 className="font-mincho font-black text-xl md:text-2xl text-paper">
-              一人暮らしの収支、足りるか試算しよう
+              授業やサークルとバイトを両立できる？
             </h2>
             <p className="text-sm leading-relaxed text-paper/70">
-              家賃・仕送り・バイトの条件から、毎月の収支と自由時間を可視化。3問の診断で無理のない生活プランが見えてきます。
+              授業のコマ数、サークルの活動量、目標月収から、バイトに必要な時間と自由時間を試算します。
             </p>
           </div>
           <Link

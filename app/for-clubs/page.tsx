@@ -262,9 +262,9 @@ export default function ForClubsPage() {
           </p>
 
           <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/signup"
+            <Link href="#start"
               className="inline-flex items-center justify-center gap-2 bg-seal px-8 py-4 text-base font-bold text-paper shadow-lg shadow-seal/20 transition hover:opacity-90 hover:shadow-xl">
-              無料で団体を登録する
+              団体の管理を始める
               <ArrowRight className="size-5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
             </Link>
             <a href="#features" className="text-sm font-bold text-ink/70 hover:text-ink transition underline underline-offset-4">
@@ -277,8 +277,8 @@ export default function ForClubsPage() {
             {[
               { icon: <CheckCircle2 className="size-4 text-ink" aria-hidden="true" />, text: "無料で始められる" },
               { icon: <Shield className="size-4 text-ink" aria-hidden="true" />, text: "メンバー招待・権限管理あり" },
-              { icon: <Zap className="size-4 text-ink" aria-hidden="true" />, text: "登録5分で即公開" },
-              { icon: <TrendingUp className="size-4 text-ink" aria-hidden="true" />, text: "将来の協賛獲得にも繋がる" },
+              { icon: <Zap className="size-4 text-ink" aria-hidden="true" />, text: "運営が申請内容を確認" },
+              { icon: <TrendingUp className="size-4 text-ink" aria-hidden="true" />, text: "活動実績を記録できる" },
             ].map((item, i) => (
               <div key={i} className="flex items-center gap-1.5 font-medium">
                 {item.icon}
@@ -476,18 +476,17 @@ export default function ForClubsPage() {
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,rgba(255,255,255,0.08),transparent)]" aria-hidden />
         <div className="relative max-w-4xl mx-auto px-6 text-center">
           <div className="inline-flex items-center gap-2 border border-paper/20 bg-paper/10 px-4 py-1.5 text-xs font-bold text-paper/80 mb-8">
-            近日公開予定
+            今後の構想
           </div>
           <div className="inline-flex items-center justify-center size-14 bg-paper/10 border border-paper/20 mb-6">
             <Sparkles className="size-7 text-paper" strokeWidth={2} aria-hidden="true" />
           </div>
           <h2 className="font-mincho text-2xl md:text-3xl font-black text-paper leading-snug mb-6">
-            日々の活動実績が、<br />企業からの「協賛金」に変わる。
+            企業と一緒に、<br />どんな活動ができるだろう。
           </h2>
           <p className="text-base text-paper/70 leading-relaxed max-w-2xl mx-auto">
-            ProofLoopで活動を続けることで蓄積される「閲覧数」「投稿実績」「メンバー数」は、
-            将来リリース予定の<strong className="text-paper">協賛マッチング機能</strong>で企業へのアピール材料になります。
-            今から使い始めることが、未来の活動資金獲得への最短ルートです。
+            活動内容や必要な支援を企業に伝え、協賛を募れる仕組みを検討しています。
+            現在、サイト内での協賛案件への応募や企業との直接のやり取りはできません。
           </p>
         </div>
       </section>
@@ -500,9 +499,9 @@ export default function ForClubsPage() {
             {[
               { q: "本当に無料ですか？", a: "はい、現在提供しているすべての機能を無料でご利用いただけます。将来的に有料プランを追加する場合も、無料プランは継続する予定です。" },
               { q: "何人まで運営メンバーを招待できますか？", a: "現在は人数制限なく招待できます。権限（管理者・編集者・閲覧者）を設定できるため、安心して複数人での運営が可能です。" },
-              { q: "登録から公開までどのくらいかかりますか？", a: "アカウント作成・団体情報の入力・プロフィール設定まで最短5分で完了します。登録後すぐに団体ページが公開されます。" },
+              { q: "団体ページの管理には何が必要ですか？", a: "団体の管理には、個人アカウントの登録後に申請と運営の確認が必要です。すでに掲載されている団体は、新しいページを作らず既存ページの管理を申請してください。" },
               { q: "どんな団体でも登録できますか？", a: "サークル・部活・学生NPO・ゼミ・インカレ団体など、学生が主体となって活動する団体であれば基本的にご利用いただけます。" },
-              { q: "既存のSNSやLINEと併用できますか？", a: "もちろん可能です。ProofLoopをメンバー管理・タスク管理の中心にしつつ、拡散はSNSで行うというハイブリッドな使い方をされている団体が多いです。" },
+              { q: "既存のSNSやLINEと併用できますか？", a: "はい。メンバーやタスクはProofLoopで管理し、新歓の告知はいつものSNSで行えます。" },
               { q: "会計担当以外にも帳簿が見えてしまいませんか？", a: "記録・編集ができるのは会計担当の権限を持つ方だけですが、閲覧はメンバー全員が可能です。お金の流れが見えることは学生団体の信頼の土台になるため、あえてこの設計にしています。" },
             ].map((item, i) => (
               <div key={i} className="py-5">
@@ -515,19 +514,20 @@ export default function ForClubsPage() {
       </section>
 
       {/* ── 最終CTA ── */}
-      <section className="py-20 md:py-28 bg-paper">
+      <section id="start" className="scroll-mt-16 py-20 md:py-28 bg-paper">
         <div className="max-w-2xl mx-auto px-6 text-center">
           <h2 className="font-mincho text-2xl md:text-3xl font-black text-ink leading-snug mb-4">
-            まず、あなたの団体の<br />ページを作ってみませんか？
+            団体の管理を始めるには
           </h2>
           <p className="text-graphite text-base mb-10 leading-relaxed">
-            登録無料・5分で完了・クレジットカード不要。
-            いつでも削除できます。
+            大学のメールアドレスで個人登録し、メール認証後にログインしてください。
+            マイページの「応募・所属団体」で団体名を検索し、該当するページの管理者申請に進みます。
+            すでに専用の申請リンクを受け取った方は、そのリンクからお手続きください。
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <Link href="/signup"
               className="inline-flex items-center justify-center gap-2 bg-seal px-10 py-4 text-base font-black text-paper shadow-lg shadow-seal/20 transition hover:opacity-90 hover:shadow-xl">
-              無料で団体を登録する
+              個人アカウントを作成
               <ArrowRight className="size-5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
             </Link>
             <Link href="/manual" className="text-sm font-bold text-ink/70 underline underline-offset-4 transition hover:text-ink">
@@ -535,7 +535,8 @@ export default function ForClubsPage() {
             </Link>
           </div>
           <p className="mt-6 text-sm text-graphite/70">
-            すでにアカウントをお持ちの方は{" "}
+            <Link href="/mypage/applications" className="text-ink underline">ログイン済みの方は団体を検索して申請</Link>
+            <br />すでにアカウントをお持ちの方は{" "}
             <Link href="/login" className="font-bold text-ink hover:underline underline-offset-4">
               ログイン
             </Link>

@@ -25,6 +25,8 @@ import UserMenu from "@/components/nav/UserMenu";
 const STUDENT_PATHS = [
   "/",
   "/search",
+  "/universities/",
+  "/organizations/",
   "/classinfo",
   "/schedule",
   "/mypage",
@@ -44,7 +46,7 @@ function isClubPath(pathname: string): boolean {
 type NavItem = { href: string; label: string; Icon: LucideIcon; matchPrefixes: readonly string[] };
 
 const PRIMARY_NAV_LINKS: NavItem[] = [
-  { href: "/search", label: "検索", Icon: Search, matchPrefixes: ["/search"] },
+  { href: "/search", label: "検索", Icon: Search, matchPrefixes: ["/search", "/universities", "/organizations"] },
   { href: "/timeline", label: "新着情報", Icon: Newspaper, matchPrefixes: ["/timeline"] },
   { href: "/schedule", label: "カレンダー", Icon: CalendarDays, matchPrefixes: ["/schedule"] },
   { href: "/guide", label: "新入生へ", Icon: BookOpen, matchPrefixes: ["/guide"] },
@@ -52,7 +54,7 @@ const PRIMARY_NAV_LINKS: NavItem[] = [
 
 const MOBILE_NAV_LINKS: NavItem[] = [
   { href: "/", label: "ホーム", Icon: Home, matchPrefixes: ["/"] },
-  { href: "/search", label: "検索", Icon: Search, matchPrefixes: ["/search"] },
+  { href: "/search", label: "検索", Icon: Search, matchPrefixes: ["/search", "/universities", "/organizations"] },
   { href: "/timeline", label: "新着", Icon: Newspaper, matchPrefixes: ["/timeline"] },
   { href: "/schedule", label: "カレンダー", Icon: CalendarDays, matchPrefixes: ["/schedule"] },
   { href: "/guide", label: "新入生へ", Icon: BookOpen, matchPrefixes: ["/guide"] },

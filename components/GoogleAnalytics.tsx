@@ -58,7 +58,9 @@ function PageViewTracker() {
 
 export default function GoogleAnalytics() {
   const pathname = usePathname();
-  if (!GA_ID || pathname?.startsWith("/freshers/verify")) return null;
+  // 認証・再設定URLや確認コードを含むページで解析スクリプトを読み込まない。
+  if (!GA_ID || pathname?.startsWith("/freshers/verify") ||
+      pathname?.startsWith("/login") || pathname?.startsWith("/signup")) return null;
 
   return (
     <>

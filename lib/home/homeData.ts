@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { DIRECTORY_CATEGORIES, OPERATIONS_ORGANIZATION_ID } from "@/lib/organizations/directory";
 import { UNIVERSITY_OPTIONS } from "@/constants/universities";
 import { pickHeroOrganizations, type HeroOrg, type HeroOrgRow } from "./heroOrganizations";
 import {
@@ -23,21 +24,6 @@ export type HomeData = {
   /** 「1団体＝1マーク」の図の元データ。大学ごとの分野内訳 */
   organizationField: FieldCluster[];
 };
-
-/** トップに出すカテゴリ。DBの値（category）と、画面に出す短いラベルの対応 */
-const DISPLAY_CATEGORIES: Array<{ category: string; label: string }> = [
-  { category: "運動系（スポーツ・アウトドア）", label: "運動系" },
-  { category: "文化系（音楽・演劇・アート）", label: "文化系" },
-  { category: "学術・研究（ゼミ・研究会・勉強会）", label: "学術・研究" },
-  { category: "趣味・その他", label: "趣味・その他" },
-];
-
-/**
- * ヒーローに出さない団体。
- * `4003e084-…` は「ProofLoop運営事務局」（自社の窓口用アカウント）。
- * 名前で除外すると「一橋祭運営委員会」のような正当な団体まで消えるため、IDで指定する。
- */
-const HERO_EXCLUDED_IDS = ["4003e084-8da8-4315-b0dc-3dcce3da42d0"] as const;
 
 const EMPTY: HomeData = {
   totalOrganizations: 0,
@@ -83,6 +69,8 @@ export async function getHomeData(): Promise<HomeData> {
         .from("organizations")
         .select("id, name, university, category")
         .eq("is_approved", true)
+        .neq("id", OPERATIONS_ORGANIZATION_ID)
+        .order("id")
         .range(from, from + PAGE_SIZE - 1);
 
       if (error) {
@@ -110,10 +98,9 @@ export async function getHomeData(): Promise<HomeData> {
     return {
       totalOrganizations: allRows.length,
       universityCounts: countByUniversity(allRows, UNIVERSITY_OPTIONS),
-      categoryCounts: countByCategory(allRows, DISPLAY_CATEGORIES),
+      categoryCounts: countByCategory(allRows, DIRECTORY_CATEGORIES),
       heroOrganizations: pickHeroOrganizations(allRows, {
         limit: 4,
-        excludeIds: HERO_EXCLUDED_IDS,
       }),
       organizationField: buildOrganizationField(allRows),
     };

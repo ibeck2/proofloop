@@ -1,174 +1,94 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
-import { NextResponse } from "next/server";
+import { z } from "zod";
+import { readBody, recent, verified } from "@/lib/email/notifyServer";
 import { RESEND_FROM } from "@/lib/email/resendFrom";
+import { revalidateOrganizationPage } from "@/lib/organizations/revalidatePage";
+import { SITE_URL } from "@/lib/site-url";
+import { createSupabaseWithBearer, getBearerToken } from "@/lib/supabaseRoute";
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+export const runtime = "nodejs";
+const input = z.object({ requestId: z.string().uuid() }).strict();
+const approved = z.object({ ok: z.literal(true), organization_id: z.string().uuid() });
+
+function response(status: number, emailSent = false) {
+  return Response.json(
+    { ok: status === 200, emailSent },
+    { status, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
-function getAppOrigin(): string {
-  const explicit = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (explicit) return explicit.replace(/\/$/, "");
-  const vercel = process.env.VERCEL_URL?.trim();
-  if (vercel) return vercel.startsWith("http") ? vercel.replace(/\/$/, "") : `https://${vercel.replace(/\/$/, "")}`;
-  return "http://localhost:3000";
+async function emailApplicant(db: SupabaseClient, requestId: string, orgId: string) {
+  const { data: row, error } = await db
+    .from("organization_admin_requests")
+    .select("user_id,organization_id,status,updated_at")
+    .eq("id", requestId)
+    .eq("status", "approved")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (
+    error ||
+    !row?.user_id ||
+    row.status !== "approved" ||
+    row.organization_id !== orgId ||
+    !recent(row.updated_at)
+  )
+    return false;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (!url || !key || !apiKey) return false;
+  const admin = createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  });
+  const { data: account, error: authError } = await admin.auth.admin.getUserById(row.user_id);
+  if (authError || !verified(account.user) || account.user.id !== row.user_id) return false;
+  const address = z.string().email().max(254).safeParse(account.user.email);
+  const link = new URL("/mypage", SITE_URL);
+  if (
+    !address.success ||
+    (link.protocol !== "https:" && !(link.protocol === "http:" && link.hostname === "localhost"))
+  )
+    return false;
+  const { data, error: sendError } = await new Resend(apiKey).emails.send(
+    {
+      from: RESEND_FROM,
+      to: address.data,
+      subject: "【ProofLoop】団体管理者の申請が承認されました",
+      text: `団体管理者の申請が承認されました。\nマイページから団体の管理画面を開き、受付設定をご確認ください。\n\n${link.href}\n\nこのメールは自動送信です。`,
+    },
+    { idempotencyKey: `proofloop/approve/${requestId}` },
+  );
+  return !sendError && !!data?.id;
 }
 
-function buildApprovalEmailHtml(
-  applicantName: string,
-  organizationName: string,
-  mypageUrl: string
-): string {
-  const name = escapeHtml(applicantName || "申請者");
-  const org = escapeHtml(organizationName || "団体");
-  const safeMypageUrl = escapeHtml(mypageUrl);
-
-  return `
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>管理者権限の承認</title>
-</head>
-<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(15,23,42,0.08);">
-          <tr>
-            <td style="background:linear-gradient(135deg,#0f766e 0%,#0d9488 100%);padding:28px 32px;">
-              <p style="margin:0;font-size:13px;font-weight:600;letter-spacing:0.08em;color:rgba(255,255,255,0.9);">ProofLoop</p>
-              <h1 style="margin:8px 0 0;font-size:20px;font-weight:700;line-height:1.4;color:#ffffff;">団体管理者権限の申請が承認されました</h1>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:32px;">
-              <p style="margin:0 0 16px;font-size:16px;line-height:1.7;color:#334155;">
-                <strong style="color:#0f172a;">${name}</strong> 様
-              </p>
-              <p style="margin:0 0 16px;font-size:15px;line-height:1.75;color:#475569;">
-                <strong style="color:#0f172a;">${org}</strong> の管理者権限が付与されました。マイページよりダッシュボードをご確認ください。
-              </p>
-              <p style="margin:0 0 24px;font-size:14px;line-height:1.7;color:#64748b;">
-                今後とも ProofLoop をよろしくお願いいたします。
-              </p>
-              <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 auto;">
-                <tr>
-                  <td style="border-radius:8px;background:#0d9488;">
-                    <a href="${safeMypageUrl}" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;">マイページを開く</a>
-                  </td>
-                </tr>
-              </table>
-              <p style="margin:24px 0 0;font-size:12px;line-height:1.6;color:#94a3b8;">
-                本メールは ProofLoop 運営より自動送信されています。心当たりがない場合は破棄してください。
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`.trim();
-}
-
-/** 承認本体は成功済み想定。クライアントは HTTP 200 で emailSent / skipped を見る */
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.RESEND_API_KEY?.trim();
-    if (!apiKey) {
-      console.warn(
-        "[api/emails/approve] RESEND_API_KEY が未設定のためメール送信をスキップしました（開発環境のモック動作）"
-      );
-      return NextResponse.json(
-        {
-          ok: true,
-          emailSent: false,
-          skipped: true,
-          reason: "resend_api_key_missing",
-          message: "開発環境ではメール送信をスキップしました",
-        },
-        { status: 200 }
-      );
-    }
-
-    let body: unknown;
+    const token = getBearerToken(request);
+    if (!token || /[\s,]/.test(token)) return response(401);
+    if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
+      return response(415);
+    const parsed = input.safeParse(await readBody(request));
+    if (!parsed.success) return response(400);
+    const requestId = parsed.data.requestId.toLowerCase();
+    const db = createSupabaseWithBearer(token);
+    const { data: auth, error: authError } = await db.auth.getUser(token);
+    if (authError || !verified(auth.user)) return response(401);
+    const { data: isAdmin, error: adminError } = await db.rpc("is_system_admin");
+    if (adminError || isAdmin !== true) return response(403);
+    // 運営本人の権限で一度だけ承認する。処理済みの申請は RPC 側でも拒否される。
+    const { data, error } = await db.rpc("approve_admin_request", { target_request_id: requestId });
+    const outcome = approved.safeParse(data);
+    if (error || !outcome.success) return response(409);
+    const orgId = outcome.data.organization_id;
+    // ここからは承認確定済み。キャッシュ更新・通知の失敗を承認エラーにしない。
     try {
-      body = await request.json();
-    } catch (parseErr) {
-      console.error("Email API Error: JSON parse failed", parseErr);
-      return NextResponse.json(
-        { ok: false, error: "リクエストボディの解析に失敗しました" },
-        { status: 400 }
-      );
+      revalidateOrganizationPage(orgId);
+    } catch {
+      console.warn("承認した団体のページは次回の自動更新で反映されます。");
     }
-
-    const b = body as Record<string, unknown>;
-    const email = typeof b.email === "string" ? b.email.trim() : "";
-    const applicantName =
-      typeof b.applicantName === "string" ? b.applicantName.trim() : "";
-    const organizationName =
-      typeof b.organizationName === "string" ? b.organizationName.trim() : "";
-
-    if (!email) {
-      console.error("Email API Error: missing email in body", { bodyKeys: Object.keys(b) });
-      return NextResponse.json(
-        { ok: false, error: "送信先メールアドレス（email）が必要です" },
-        { status: 400 }
-      );
-    }
-
-    const resend = new Resend(apiKey);
-    const mypageUrl = `${getAppOrigin()}/mypage`;
-    const html = buildApprovalEmailHtml(applicantName, organizationName, mypageUrl);
-
-    const { data, error } = await resend.emails.send({
-      from: RESEND_FROM,
-      to: email,
-      subject: "【ProofLoop】団体管理者権限の申請が承認されました",
-      html,
-    });
-
-    if (error) {
-      console.error("Email API Error: Resend send failed", {
-        message: error.message,
-        name: error.name,
-        error,
-      });
-      return NextResponse.json(
-        {
-          ok: true,
-          emailSent: false,
-          skipped: false,
-          reason: "resend_api_error",
-          message: error.message ?? "メール送信に失敗しました",
-        },
-        { status: 200 }
-      );
-    }
-
-    return NextResponse.json(
-      { ok: true, emailSent: true, skipped: false, id: data?.id },
-      { status: 200 }
-    );
-  } catch (err) {
-    console.error("Email API Error:", err);
-    const message =
-      err instanceof Error ? err.message : "不明なエラーが発生しました";
-    return NextResponse.json(
-      {
-        ok: true,
-        emailSent: false,
-        skipped: false,
-        reason: "unexpected_error",
-        message,
-      },
-      { status: 200 }
-    );
+    return response(200, await emailApplicant(db, requestId, orgId).catch(() => false));
+  } catch {
+    return response(503);
   }
 }

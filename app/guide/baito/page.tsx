@@ -22,7 +22,12 @@ import {
   BookOpen,
 } from "lucide-react";
 
-import { useState, useEffect, useCallback } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { trackAffiliateClick } from "@/lib/analytics/affiliateClick";
+import {
+  JOB_TAGS, jobLinkSettings, jobAffiliateClick, jobSearchHref, readJobFilters, type JobFilters,
+} from "@/lib/baito/jobListings";
 import { supabase } from "@/lib/supabase";
 import { Breadcrumb } from "@/components/guide/Breadcrumb";
 
@@ -52,19 +57,6 @@ type JobListing = {
 // ─────────────────────────────────────────────
 // 定数
 // ─────────────────────────────────────────────
-const ALL_TAGS = [
-  "未経験OK",
-  "高時給",
-  "シフト自由",
-  "週1〜OK",
-  "リモート可",
-  "スキルになる",
-  "就活有利",
-  "理系向け",
-  "文系OK",
-  "在宅可",
-] as const;
-
 const GUIDE_ITEMS = [
   {
     Icon: Clock,
@@ -217,6 +209,8 @@ function FaqItem({ q, a }: { q: string; a: string }) {
 // 案件カード
 // ─────────────────────────────────────────────
 function JobCard({ job }: { job: JobListing }) {
+  const link = jobLinkSettings(job.affiliate_url, job.is_affiliate);
+  const clickEvent = jobAffiliateClick({ ...job, is_affiliate: link.sponsored, affiliate_url: link.href });
   const typeLabel = job.type === "baito" ? "バイト" : "インターン";
   const typeBg = "bg-mist text-ink";
 
@@ -284,12 +278,13 @@ function JobCard({ job }: { job: JobListing }) {
 
       {/* CTA */}
       <div className="p-5 pt-0 flex flex-col gap-2">
-        {job.affiliate_url ? (
+        {link.href ? (
           <a
-            href={job.affiliate_url}
+            href={link.href}
+            onClick={clickEvent ? () => trackAffiliateClick(clickEvent) : undefined}
             target="_blank"
             rel={
-              job.is_affiliate
+              link.sponsored
                 ? "noopener noreferrer sponsored"
                 : "noopener noreferrer"
             }
@@ -303,60 +298,153 @@ function JobCard({ job }: { job: JobListing }) {
             準備中
           </div>
         )}
-        <p className="text-[10px] text-graphite text-center">
-          {job.is_affiliate
-            ? "※外部サービスに移動します（広告）"
-            : "※公式サイトに移動します"}
-        </p>
+        {link.href && (
+          <p className="text-xs text-graphite text-center">
+            {link.sponsored
+              ? "※外部サービスに移動します（広告）"
+              : "※公式サイトに移動します"}
+          </p>
+        )}
       </div>
     </article>
   );
 }
 
-// ─────────────────────────────────────────────
-// メインページ
-// ─────────────────────────────────────────────
-export default function BaitoPage() {
+function JobLoading() {
+  return (
+    <div role="status" className="flex items-center justify-center py-20 text-graphite gap-2">
+      <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+      読み込み中...
+    </div>
+  );
+}
+
+// クエリに依存する部分は一覧内に閉じ、ガイド本文と #jobs は静的に表示する。
+function JobListings() {
+  const params = useSearchParams();
+  const { type: activeType, tags: activeTags } = useMemo(() => readJobFilters(params), [params]);
   const [jobs, setJobs] = useState<JobListing[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeType, setActiveType] = useState<"all" | "baito" | "intern">("all");
-  const [activeTags, setActiveTags] = useState<string[]>([]);
-
-  const fetchJobs = useCallback(async () => {
-    setLoading(true);
-    let query = supabase
-      .from("job_listings")
-      .select("*")
-      .eq("is_active", true)
-      .order("display_order", { ascending: true });
-
-    if (activeType !== "all") {
-      query = query.eq("type", activeType);
-    }
-    if (activeTags.length > 0) {
-      query = query.contains("tags", activeTags);
-    }
-
-    const { data, error } = await query;
-    if (error) {
-      console.error("job_listings fetch error:", error);
-      setJobs([]);
-    } else {
-      setJobs((data as JobListing[]) ?? []);
-    }
-    setLoading(false);
-  }, [activeType, activeTags]);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    fetchJobs();
-  }, [fetchJobs]);
+    const controller = new AbortController();
+    async function fetchJobs() {
+      setLoading(true);
+      let query = supabase
+        .from("job_listings")
+        .select("*")
+        .eq("is_active", true)
+        .order("display_order", { ascending: true });
 
-  const toggleTag = (tag: string) => {
-    setActiveTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-    );
-  };
+      if (activeType !== "all") query = query.eq("type", activeType);
+      if (activeTags.length > 0) query = query.contains("tags", activeTags);
 
+      const { data, error } = await query.abortSignal(controller.signal);
+      if (controller.signal.aborted) return;
+      setFailed(Boolean(error));
+      setJobs(error ? [] : (data as JobListing[]) ?? []);
+      setLoading(false);
+    }
+    void fetchJobs();
+    return () => controller.abort();
+  }, [activeType, activeTags, retry]);
+
+  function setFilters(type: JobFilters["type"], tags: JobFilters["tags"]) {
+    // 解除後の再読み込みでも条件が復活しないよう、URLと選択状態を揃える。
+    const href = jobSearchHref({ type, tags }, params.toString());
+    window.history.replaceState(null, "", href);
+  }
+
+  function toggleTag(tag: JobFilters["tags"][number]) {
+    const tags = activeTags.includes(tag)
+      ? activeTags.filter((t) => t !== tag)
+      : [...activeTags, tag];
+    setFilters(activeType, tags);
+  }
+
+  return (
+    <>
+      {/* フィルター：タイプ */}
+      <div className="flex flex-col gap-4">
+        <div className="flex gap-2">
+          {(["all", "baito", "intern"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setFilters(t, activeTags)}
+              aria-pressed={activeType === t}
+              className={`px-5 py-2 text-sm font-bold transition-colors ${
+                activeType === t
+                  ? "bg-ink text-paper"
+                  : "bg-paper border border-rule text-graphite hover:border-ink hover:text-ink"
+              }`}
+            >
+              {t === "all" ? "すべて" : t === "baito" ? "バイト" : "インターン"}
+            </button>
+          ))}
+        </div>
+
+        {/* フィルター：タグ */}
+        <div className="flex flex-wrap gap-2">
+          {JOB_TAGS.map((tag) => (
+            <button
+              key={tag}
+              onClick={() => toggleTag(tag)}
+              aria-pressed={activeTags.includes(tag)}
+              className={`px-3 py-1.5 text-xs font-bold transition-colors ${
+                activeTags.includes(tag)
+                  ? "bg-ink text-paper"
+                  : "bg-paper border border-rule text-graphite hover:border-ink hover:text-ink"
+              }`}
+            >
+              {tag}
+            </button>
+          ))}
+          {(activeTags.length > 0 || activeType !== "all") && (
+            <button
+              onClick={() => setFilters("all", [])}
+              className="px-3 py-1.5 text-xs text-graphite underline"
+            >
+              条件をすべて解除
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 案件グリッド */}
+      {loading ? (
+        <JobLoading />
+      ) : failed ? (
+        <div role="alert" className="flex flex-col items-center gap-3 py-12 text-graphite">
+          <p>求人サービスを読み込めませんでした。</p>
+          <button onClick={() => setRetry((n) => n + 1)} className="text-ink underline">
+            もう一度読み込む
+          </button>
+        </div>
+      ) : jobs.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-20 gap-3 text-graphite">
+          <SearchX className="w-9 h-9" aria-hidden="true" />
+          <p className="text-sm">条件に合うサービスが見つかりませんでした</p>
+          <button
+            onClick={() => setFilters("all", [])}
+            className="text-ink text-sm underline"
+          >
+            すべてのサービスを見る
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {jobs.map((job) => (
+            <JobCard key={job.id} job={job} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function BaitoPage() {
   return (
     <div className="bg-paper text-ink min-h-screen flex flex-col font-body pb-20 md:pb-0">
       <main className="flex-grow w-full max-w-[1200px] mx-auto px-6 py-12 md:py-20 flex flex-col gap-16">
@@ -379,7 +467,7 @@ export default function BaitoPage() {
           </h1>
           <p className="text-graphite text-base md:text-lg leading-relaxed">
             授業・サークルとの両立を考えながら、自分に合ったバイト・インターンを探そう。
-            ProofLoopが大学生目線で厳選した案件を紹介します。
+            大学生向けの求人サービスを、働き方やシフトの条件から比較できます。
           </p>
         </section>
 
@@ -468,7 +556,7 @@ export default function BaitoPage() {
 
           <p className="text-xs text-graphite">
             ※時給は2026年時点の一般的な目安。地域・企業・経験により変動します。両立のしやすさ（◎○△）はシフトの融通・拘束時間からの編集部評価です。
-            具体的な求人は<a href="#jobs" className="text-ink font-bold underline">下の求人一覧</a>から探せます。
+            求人を探すには、<a href="#jobs" className="text-ink font-bold underline">求人サービス一覧</a>をご覧ください。
           </p>
         </section>
 
@@ -599,81 +687,16 @@ export default function BaitoPage() {
         {/* ── 案件一覧 ── */}
         <section id="jobs" className="flex flex-col gap-6 scroll-mt-20">
           <h2 className="font-mincho text-ink text-xl md:text-2xl font-bold">
-            ProofLoop厳選 求人一覧
+            求人サービス一覧
           </h2>
           <p className="text-graphite text-sm leading-relaxed">
-            大学生が使いやすい求人サービスをまとめました。広告（提携先）と、提携のない公式サイトの両方を載せています。
-            カード下の表記で見分けられます。
+            タグを複数選ぶと、すべての条件に当てはまるサービスを表示します。
+            広告には「広告」と表記しています。
           </p>
 
-          {/* フィルター：タイプ */}
-          <div className="flex flex-col gap-4">
-            <div className="flex gap-2">
-              {(["all", "baito", "intern"] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setActiveType(t)}
-                  className={`px-5 py-2 text-sm font-bold transition-colors ${
-                    activeType === t
-                      ? "bg-ink text-paper"
-                      : "bg-paper border border-rule text-graphite hover:border-ink hover:text-ink"
-                  }`}
-                >
-                  {t === "all" ? "すべて" : t === "baito" ? "バイト" : "インターン"}
-                </button>
-              ))}
-            </div>
-
-            {/* フィルター：タグ */}
-            <div className="flex flex-wrap gap-2">
-              {ALL_TAGS.map((tag) => (
-                <button
-                  key={tag}
-                  onClick={() => toggleTag(tag)}
-                  className={`px-3 py-1.5 text-xs font-bold transition-colors ${
-                    activeTags.includes(tag)
-                      ? "bg-ink text-paper"
-                      : "bg-paper border border-rule text-graphite hover:border-ink hover:text-ink"
-                  }`}
-                >
-                  {tag}
-                </button>
-              ))}
-              {activeTags.length > 0 && (
-                <button
-                  onClick={() => setActiveTags([])}
-                  className="px-3 py-1.5 text-xs text-graphite underline"
-                >
-                  クリア
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* 案件グリッド */}
-          {loading ? (
-            <div className="flex items-center justify-center py-20 text-graphite gap-2">
-              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
-              読み込み中...
-            </div>
-          ) : jobs.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-20 gap-3 text-graphite">
-              <SearchX className="w-9 h-9" aria-hidden="true" />
-              <p className="text-sm">条件に合う案件が見つかりませんでした</p>
-              <button
-                onClick={() => { setActiveType("all"); setActiveTags([]); }}
-                className="text-ink text-sm underline"
-              >
-                フィルターをリセット
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {jobs.map((job) => (
-                <JobCard key={job.id} job={job} />
-              ))}
-            </div>
-          )}
+          <Suspense fallback={<JobLoading />}>
+            <JobListings />
+          </Suspense>
         </section>
 
         {/* ── 関連ガイド ── */}

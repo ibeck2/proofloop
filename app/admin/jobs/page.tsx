@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Plus, Loader2, Briefcase } from "lucide-react";
+import { JOB_TAGS, jobLinkSettings } from "@/lib/baito/jobListings";
 import { supabase } from "@/lib/supabase";
 
 // ─────────────────────────────────────────────
@@ -24,6 +25,7 @@ type JobListing = {
   score_income: number | null;
   tags: string[];
   affiliate_url: string | null;
+  is_affiliate: boolean;
   is_active: boolean;
   display_order: number;
 };
@@ -42,15 +44,12 @@ const EMPTY_FORM: Omit<JobListing, "id"> = {
   score_income: 3,
   tags: [],
   affiliate_url: "",
+  is_affiliate: false,
   is_active: true,
   display_order: 0,
 };
 
-const PRESET_TAGS = [
-  "未経験OK", "高時給", "シフト自由", "週1〜OK",
-  "リモート可", "スキルになる", "就活有利",
-  "理系向け", "文系OK", "在宅可",
-];
+const PRESET_TAGS = JOB_TAGS;
 
 // ─────────────────────────────────────────────
 // 管理者認証チェック Hook
@@ -140,7 +139,9 @@ function JobForm({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.trim()) { toast.error("職種名は必須です"); return; }
-    onSave(form);
+    const link = jobLinkSettings(form.affiliate_url, form.is_affiliate);
+    if (link.error) { toast.error(link.error); return; }
+    onSave({ ...form, affiliate_url: link.href });
   };
 
   const inputCls = "w-full border border-rule px-3 py-2 text-sm focus:outline-none focus:border-ink";
@@ -208,11 +209,17 @@ function JobForm({
 
       {/* アフィリエイトURL */}
       <div>
-        <label className={labelCls}>アフィリエイトURL（ASPリンク）</label>
-        <input className={inputCls} value={form.affiliate_url ?? ""}
+        <label htmlFor="job-url" className={labelCls}>リンク先URL</label>
+        <input id="job-url" type="url" className={inputCls} value={form.affiliate_url ?? ""}
           onChange={(e) => set("affiliate_url", e.target.value)}
           placeholder="https://..." />
-        <p className="text-xs text-graphite/70 mt-1">承認後に差し込む場合は空欄でOKです</p>
+        <p className="text-xs text-graphite/70 mt-1">空欄の間は「準備中」と表示されます。</p>
+        <label className="mt-3 flex gap-2 items-center text-sm text-ink">
+          <input type="checkbox" checked={form.is_affiliate ?? false}
+            onChange={(e) => set("is_affiliate", e.target.checked)} />
+          広告（アフィリエイトリンク）
+        </label>
+        <p className="text-xs text-graphite/70 mt-1">選択したリンクに広告表記を付け、広告クリックとして計測します。</p>
       </div>
 
       {/* タグ */}
@@ -291,6 +298,7 @@ function JobRow({
       <td className="px-4 py-3">
         <div className="flex flex-col gap-0.5">
           <span className="font-bold text-sm text-ink">{job.title}</span>
+          {jobLinkSettings(job.affiliate_url, job.is_affiliate).sponsored && <span className="text-xs text-seal">広告</span>}
           {job.company_name && (
             <span className="text-xs text-graphite/70">{job.company_name}</span>
           )}

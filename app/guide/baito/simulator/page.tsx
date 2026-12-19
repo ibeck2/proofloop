@@ -14,6 +14,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { trackSimulatorComplete, trackSimulatorShare } from "@/lib/analytics/simulatorEvents";
+import { jobSearchHref, simulatorJobFilters } from "@/lib/baito/jobListings";
 import { groupWallMarkerLabels } from "@/lib/baito/wallMarkerLabels";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -478,11 +479,7 @@ export default function SimulatorPage() {
     a.click();
   }, [shareImageUrl]);
 
-  // バイト検索への遷移パラメータ
-  const baitoSearchParams = new URLSearchParams();
-  if (result.baitoHours <= 10) baitoSearchParams.set("tags", "週1〜OK,シフト自由");
-  else if (result.baitoHours <= 20) baitoSearchParams.set("tags", "シフト自由");
-  if (targetIncome >= 80000) baitoSearchParams.set("tags", "高時給");
+  const jobFilters = simulatorJobFilters(result.baitoHours, targetIncome);
 
   // ドーナツチャートデータ
   // 並び順は CHART_COLORS の定義順と一致させること。
@@ -787,14 +784,16 @@ export default function SimulatorPage() {
             {/* 合うバイトを見る */}
             <div className="border border-ink p-6 flex flex-col md:flex-row items-center gap-4 justify-between">
               <div>
-                <p className="font-black text-ink">このバランスに合うバイトを探す</p>
+                <p className="font-black text-ink">バイト探しに使える求人サービス</p>
                 <p className="text-graphite text-sm mt-1">
-                  週{result.baitoHours}h・月収¥{result.actualMonthlyIncome.toLocaleString()}に合う案件を表示します
+                  {jobFilters.tags.length > 0
+                    ? `「${jobFilters.tags.join("」「")}」で絞り込みます。条件は一覧で変更できます。`
+                    : "サービスごとの特徴を比較できます。"}
                 </p>
               </div>
-              <Link href={`/guide/baito?${baitoSearchParams.toString()}`}
+              <Link href={jobSearchHref(jobFilters)}
                 className="shrink-0 bg-ink text-paper font-bold px-8 py-3 hover:bg-ink/90 transition-colors flex items-center gap-2">
-                バイトを探す
+                一覧を見る
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
             </div>

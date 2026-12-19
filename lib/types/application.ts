@@ -25,6 +25,7 @@ export interface Application {
 }
 
 export interface ApplicationWithOrg extends Application {
+  sharing_consent_version?: string | null;
   organizations: {
     id: string;
     name: string | null;

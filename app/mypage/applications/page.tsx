@@ -4,6 +4,9 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { ChevronRight, Plus, Mail, Users, ClipboardList, MessageCircle, X } from "lucide-react";
+import { OPERATIONS_ORGANIZATION_ID } from "@/lib/organizations/directory";
+import { proofLink } from "@/lib/organizations/proofLink";
+import { consentVersion } from "@/lib/organizations/studentEntry";
 import { supabase } from "@/lib/supabase";
 import { asRows } from "@/lib/supabase-rows";
 import { Input, Button } from "@/components/ui";
@@ -15,6 +18,7 @@ type OrgRow = {
   name: string | null;
   university: string | null;
   category: string | null;
+  claim_status: string | null;
 };
 
 export default function MypageApplicationsPage() {
@@ -25,6 +29,8 @@ export default function MypageApplicationsPage() {
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [entryApplications, setEntryApplications] = useState<ApplicationWithOrg[]>([]);
+  const [withdrawing, setWithdrawing] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState(false);
   const [entryApplicationsLoading, setEntryApplicationsLoading] = useState(false);
   const [messageModalApp, setMessageModalApp] = useState<ApplicationWithOrg | null>(null);
   const [unreadApplicationIds, setUnreadApplicationIds] = useState<Set<string>>(new Set());
@@ -86,6 +92,7 @@ export default function MypageApplicationsPage() {
           status,
           current_step,
           applicant_message,
+          sharing_consent_version,
           created_at,
           organizations (
             id,
@@ -100,8 +107,8 @@ export default function MypageApplicationsPage() {
         .neq("is_chat_only", true)
         .order("created_at", { ascending: false });
       if (cancelled) return;
+      setHistoryError(Boolean(error));
       if (error) {
-        console.error("applications fetch error:", error);
         setEntryApplications([]);
         setEntryApplicationsLoading(false);
         return;
@@ -113,6 +120,7 @@ export default function MypageApplicationsPage() {
         status: row.status,
         current_step: row.current_step ?? "",
         applicant_message: row.applicant_message,
+        sharing_consent_version: row.sharing_consent_version,
         created_at: row.created_at,
         organizations: row.organizations ?? null,
       }));
@@ -138,12 +146,30 @@ export default function MypageApplicationsPage() {
     };
   }, [userId]);
 
+  const withdraw = async (app: ApplicationWithOrg) => {
+    if (withdrawing || !userId || app.user_id !== userId || app.sharing_consent_version !== consentVersion) return;
+    if (!window.confirm(`${app.organizations?.name ?? "この団体"}への応募を取り消しますか？\n応募文・選考履歴と、この応募に紐づくメッセージが削除されます。元に戻すことはできません。別の質問や会員登録は残ります。`)) return;
+    setWithdrawing(app.id);
+    try {
+      const { data, error } = await supabase.rpc("withdraw_club_application", { p_application: app.id });
+      if (error || data !== true) throw new Error("unconfirmed");
+      setEntryApplications((list) => list.filter((item) => item.id !== app.id));
+      setMessageModalApp((current) => current?.id === app.id ? null : current);
+      toast.success("応募を取り消し、応募情報を削除しました。");
+    } catch {
+      toast.error("取り消しを確認できませんでした。再読み込みして応募履歴を確認してください。");
+    } finally {
+      setWithdrawing(null);
+    }
+  };
+
   const runSearch = useCallback(async () => {
     const keyword = searchKeyword.trim();
     if (!keyword) {
       setSearchResults([]);
       setPendingAdminOrgIds(new Set());
-      setHasSearched(true);
+      setHasSearched(false);
+      toast.error("団体名を入力してください");
       return;
     }
     setIsSearching(true);
@@ -151,7 +177,9 @@ export default function MypageApplicationsPage() {
     try {
       const { data: rows, error } = await supabase
         .from("organizations")
-        .select("id, name, university, category")
+        .select("id, name, university, category, claim_status")
+        .neq("id", OPERATIONS_ORGANIZATION_ID)
+        .eq("is_approved", true)
         .ilike("name", `%${keyword}%`)
         .limit(20);
       if (error) throw error;
@@ -180,6 +208,8 @@ export default function MypageApplicationsPage() {
         setPendingAdminOrgIds(new Set());
       }
     } catch {
+      setHasSearched(false);
+      toast.error("検索できませんでした。時間をおいて再度お試しください。");
       setSearchResults([]);
       setPendingAdminOrgIds(new Set());
     } finally {
@@ -222,18 +252,19 @@ export default function MypageApplicationsPage() {
     }
     if (adminSubmitting) return;
 
+    const link = proofLink(adminProofLink);
+    if (!link) {
+      toast.error("本人確認には http:// または https:// から始まる公式SNS等のURLを入力してください。");
+      return;
+    }
     setAdminSubmitting(true);
     try {
       if (adminRequestMode === "existing") {
         if (!adminTargetOrg) return;
-        if (!adminProofLink.trim()) {
-          toast.error("本人確認リンクを入力してください");
-          return;
-        }
         const { error } = await supabase.from("organization_admin_requests").insert({
           organization_id: adminTargetOrg.id,
           sns_type: adminSnsType,
-          proof_link: adminProofLink.trim(),
+          proof_link: link,
           message: adminMessage.trim() || null,
           user_id: userId,
         });
@@ -247,16 +278,12 @@ export default function MypageApplicationsPage() {
           toast.error("主な活動大学を入力してください");
           return;
         }
-        if (!adminProofLink.trim()) {
-          toast.error("本人確認リンクを入力してください");
-          return;
-        }
         const { error } = await supabase.from("organization_admin_requests").insert({
           organization_id: null,
           new_org_name: newOrgName.trim(),
           new_org_university: newOrgUniversity.trim(),
           sns_type: adminSnsType,
-          proof_link: adminProofLink.trim(),
+          proof_link: link,
           message: adminMessage.trim() || null,
           user_id: userId,
         });
@@ -289,7 +316,7 @@ export default function MypageApplicationsPage() {
   if (!userId) {
     return (
       <main className="max-w-7xl mx-auto px-4 py-8 md:py-12">
-        <p className="text-graphite text-sm">ログインが必要です。</p>
+        <p className="text-graphite text-sm">団体の管理者申請・応募状況の確認には<Link href="/login" className="text-ink underline">ログイン</Link>が必要です。初めての方は<Link href="/signup" className="text-ink underline">個人登録</Link>からお進みください。</p>
       </main>
     );
   }
@@ -318,7 +345,7 @@ export default function MypageApplicationsPage() {
         ) : hasSearched ? (
           searchResults.length === 0 ? (
             <div className="text-graphite/70 text-sm py-6 text-center bg-paper border border-rule rounded p-6">
-              <p>該当する団体が見つかりませんでした</p>
+              <p>該当する団体が見つかりませんでした。別の表記でも検索し、未掲載の場合のみ新規申請してください。</p>
               <button
                 type="button"
                 onClick={openAdminRequestNew}
@@ -349,10 +376,11 @@ export default function MypageApplicationsPage() {
                       type="button"
                       variant="outline"
                       onClick={() => openAdminRequestExisting(org)}
-                      disabled={pendingAdminOrgIds.has(org.id)}
+                      disabled={org.claim_status !== "unclaimed" || pendingAdminOrgIds.has(org.id)}
                       className="shrink-0 w-full sm:w-auto"
                     >
-                      {pendingAdminOrgIds.has(org.id) ? "申請審査中" : "この団体の管理者になる（申請）"}
+                      {org.claim_status === "claimed" ? "管理者登録済み" : org.claim_status !== "unclaimed" ? "管理者申請を停止中" :
+                        pendingAdminOrgIds.has(org.id) ? "申請審査中" : "この団体の管理者になる（申請）"}
                     </Button>
                   </div>
                 </li>
@@ -380,6 +408,8 @@ export default function MypageApplicationsPage() {
             <div className="flex flex-col items-center justify-center py-10 px-4 rounded-lg bg-mist/80 border border-dashed border-rule">
               <p className="text-graphite/70 text-sm">読み込み中...</p>
             </div>
+          ) : historyError ? (
+            <p role="alert">応募履歴を取得できませんでした。時間をおいて再読み込みしてください。</p>
           ) : entryApplications.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 px-4 rounded-lg bg-mist/80 border border-dashed border-rule">
               <ClipboardList className="w-9 h-9 text-graphite/40 mb-2" aria-hidden="true" />
@@ -430,7 +460,13 @@ export default function MypageApplicationsPage() {
                         <ChevronRight className="self-center w-5 h-5 text-graphite/70 shrink-0" aria-hidden="true" />
                       </div>
                     </Link>
-                    <div className="mt-3 pt-3 border-t border-rule flex justify-end">
+                    <div className="mt-3 pt-3 border-t border-rule flex flex-wrap items-center justify-end gap-3">
+                      {app.sharing_consent_version === consentVersion && (
+                        <button type="button" className="text-sm text-graphite underline underline-offset-4 disabled:opacity-50"
+                          onClick={() => void withdraw(app)} disabled={Boolean(withdrawing)}>
+                          {withdrawing === app.id ? "取り消し中…" : "応募を取り消す"}
+                        </button>
+                      )}
                       <Button
                         type="button"
                         variant="outline"

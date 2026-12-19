@@ -1,21 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { createStudentProfile } from "@/lib/auth/studentProfile";
+import { studyYears } from "@/lib/auth/studyYears";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Mail, Repeat } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
-import { CLAIM_RETURN_KEY } from "@/lib/claims/returnUrl";
-import { SITE_URL } from "@/lib/site-url";
 import {
-  PASSWORD_MIN_LENGTH,
+  claimReturnPath as readClaimReturnPath,
+  isAllowedUniversityDomainFromEmail,
+  normalizeEmail,
+  organizationFromSearch,
+  studentCallbackUrl,
+  studentDestination,
+  studentPath,
+  UNIVERSITY_DOMAIN_ERROR,
+} from "@/lib/auth/student";
+import {
   PASSWORD_PLACEHOLDER,
-  PASSWORD_REQUIRED_MESSAGE,
-  PASSWORD_TOO_SHORT_MESSAGE,
   validateNewPassword,
 } from "@/lib/auth/password";
 import {
@@ -26,43 +30,13 @@ import {
 
 type TabType = "student" | "company";
 
-/** 運営アカウント特例：大学メール欄・企業タブでこのアドレスと完全一致のときの扱いに使用 */
-const OPERATIONS_EMAIL_WHITELIST = "ibeckzoom@gmail.com";
-const EMAIL_REGEX = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
-const UNIVERSITY_DOMAIN_ERROR = "大学発行のメールアドレス（.ac.jpなど）を入力してください";
-
-const companySignupSchema = z.object({
-  companyEmail: z.string().min(1, "法人メールアドレスを入力してください").email("正しいメールアドレスを入力してください"),
-  password: z
-    .string()
-    .min(1, PASSWORD_REQUIRED_MESSAGE)
-    .min(PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT_MESSAGE),
-});
-
-type CompanySignupForm = z.infer<typeof companySignupSchema>;
-
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-function isAllowedUniversityDomainFromEmail(email: string): boolean {
-  const normalized = email.trim().toLowerCase();
-  if (normalized === OPERATIONS_EMAIL_WHITELIST) {
-    return true;
-  }
-  const domain = normalized.split("@")[1];
-  return (
-    !!domain &&
-    (domain.endsWith(".ac.jp") ||
-      domain.endsWith(".waseda.jp") ||
-      domain === "keio.jp" ||
-      domain.endsWith(".keio.jp"))
-  );
-}
-
 export default function SignupPage() {
-  const router = useRouter();
   const [tab, setTab] = useState<TabType>("student");
+
+  const [org, setOrg] = useState<string | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(true);
+  useEffect(() => { setOrg(organizationFromSearch(window.location.search)); }, []);
 
   // Student state
   const [universityEmail, setUniversityEmail] = useState("");
@@ -72,8 +46,8 @@ export default function SignupPage() {
   const [university, setUniversity] = useState("");
   const [universityOther, setUniversityOther] = useState("");
   const [faculty, setFaculty] = useState("");
-  const [admissionYear, setAdmissionYear] = useState("2026");
-  const [graduationYear, setGraduationYear] = useState("2026");
+  const [admissionYear, setAdmissionYear] = useState("");
+  const [graduationYear, setGraduationYear] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [signupSuccess, setSignupSuccess] = useState(false);
@@ -84,18 +58,9 @@ export default function SignupPage() {
   // sessionStorage を共有しない）。読むだけで消費しない。
   const [claimReturnPath, setClaimReturnPath] = useState<string | null>(null);
 
-  // Company state (keep existing)
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<CompanySignupForm>({
-    resolver: zodResolver(companySignupSchema),
-    defaultValues: { companyEmail: "", password: "" },
-  });
-
-  const ADMISSION_YEARS = ["2022", "2023", "2024", "2025", "2026"];
-  const GRADUATION_YEARS = ["2026", "2027", "2028", "2029", "2030"];
+  // 静的生成時の年度を固定せず、表示時点で計算する。
+  const [years, setYears] = useState<ReturnType<typeof studyYears>>({ admission: [], graduation: [] });
+  useEffect(() => { setYears(studyYears(new Date())); }, []);
 
   const handleStudentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,12 +113,18 @@ export default function SignupPage() {
       return;
     }
 
+    if (Number(graduationYear) < Number(admissionYear)) {
+      setSubmitError("卒業予定年度が入学年度より前になっています。");
+      return;
+    }
+
     setIsLoading(true);
     try {
       const { data: signupData, error } = await supabase.auth.signUp({
         email: uEmail,
         password: p,
         options: {
+          emailRedirectTo: studentCallbackUrl("/login/confirm", org),
           data: {
             full_name: fullName.trim(),
             contact_email: cEmail,
@@ -166,80 +137,16 @@ export default function SignupPage() {
       });
       if (error) throw error;
 
-      // 可能な環境では profiles も初期作成して、マイページで年度が即表示されるようにする
-      const newUserId = signupData.user?.id;
-      if (newUserId) {
-        const profilePayload = {
-          id: newUserId,
-          email: uEmail,
-          display_name: fullName.trim() || null,
-          full_name: fullName.trim() || null,
-          contact_email: cEmail || null,
-          university: resolvedUniversity || null,
-          faculty: faculty.trim() || null,
-          enrollment_year: admissionYear || null,
-          admission_year: admissionYear || null,
-          graduation_year: graduationYear || null,
-          updated_at: new Date().toISOString(),
-        };
-        const { error: profileUpsertError } = await supabase
-          .from("profiles")
-          .upsert(profilePayload, { onConflict: "id" });
-        if (profileUpsertError) {
-          const msg = (profileUpsertError.message || "").toLowerCase();
-          const likelyMissingColumn =
-            msg.includes("column") ||
-            msg.includes("does not exist") ||
-            msg.includes("schema cache") ||
-            profileUpsertError.code === "PGRST204";
-          if (likelyMissingColumn) {
-            await supabase.from("profiles").upsert(
-              {
-                id: newUserId,
-                email: uEmail,
-                display_name: fullName.trim() || null,
-                university: resolvedUniversity || null,
-                faculty: faculty.trim() || null,
-                enrollment_year: admissionYear || null,
-              },
-              { onConflict: "id" }
-            );
-          }
-        }
-      }
-
-      try {
-        setClaimReturnPath(sessionStorage.getItem(CLAIM_RETURN_KEY));
-      } catch {
-        // 参照できなくても登録自体は成功しているため致命ではない
-      }
+      const user = signupData.session?.user;
+      if (user) setProfileSaved(await createStudentProfile(supabase, user));
+      setSignedIn(Boolean(user?.email_confirmed_at));
+      setClaimReturnPath(readClaimReturnPath());
       setSignupSuccess(true);
       setSentEmail(uEmail);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "登録に失敗しました。");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleCompanySubmit = async (data: CompanySignupForm) => {
-    setSubmitError(null);
-    const email = normalizeEmail(data.companyEmail);
-    if (email === OPERATIONS_EMAIL_WHITELIST) {
-      router.push("/companydashboard");
-      return;
-    }
-    if (isLoading) return;
-    setIsLoading(true);
-    try {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password: data.password,
-      });
-      if (error) throw error;
-      router.push("/companydashboard");
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "登録に失敗しました。");
+      setSubmitError(err && typeof err === "object" && "status" in err && err.status === 429
+        ? "送信回数の上限に達しました。時間をおいてもう一度お試しください。"
+        : "登録を完了できませんでした。入力内容と通信環境をご確認ください。登録済みの方はログインしてください。");
     } finally {
       setIsLoading(false);
     }
@@ -252,22 +159,36 @@ export default function SignupPage() {
           <div className="p-10">
             <div className="text-center">
               <Mail className="w-12 h-12 text-ink inline-block" aria-hidden="true" />
-              <h2 className="mt-4 text-ink text-xl font-bold">確認リンクを送信しました</h2>
-              <p className="text-graphite text-sm mt-3">
-                本人確認のため、入力された大学のメールアドレス（{sentEmail}）に確認リンクを送信しました。リンクをクリックして本登録を完了してください。
-              </p>
+              <h2 className="mt-4 text-ink text-xl font-bold">
+                {signedIn ? "登録が完了しました" : "大学メールをご確認ください"}
+              </h2>
+              {!signedIn && (
+                <>
+                  <p className="text-graphite text-sm mt-3">
+                    {sentEmail} に届く認証リンクを開いて本登録を完了してください。届かない場合は迷惑メールフォルダもご確認ください。登録済みの方はログインできます。
+                  </p>
+                  <Link href={studentPath("/login/confirm", org)} className="block mt-4 text-sm text-ink underline">
+                    認証メールを再送する
+                  </Link>
+                </>
+              )}
+              {!profileSaved && (
+                <Link href="/mypage/profile" className="block mt-4 text-sm text-ink underline">
+                  プロフィールを保存できませんでした。こちらから再入力してください。
+                </Link>
+              )}
               {claimReturnPath && (
                 <p className="text-graphite text-sm mt-4 leading-relaxed">
                   団体ページの引き取り申請から来られた方は、登録完了後に{" "}
                   <Link href={claimReturnPath} className="text-ink font-bold hover:underline">
                     こちらのリンク
                   </Link>
-                  {" "}を開いて申請を続けてください（{SITE_URL}{claimReturnPath}）。
+                  {" "}を開いて申請を続けてください。
                 </p>
               )}
               <div className="mt-8">
-                <Link href="/login" className="text-ink font-bold hover:underline">
-                  ログインへ
+                <Link href={signedIn ? studentDestination(org) : studentPath("/login", org)} className="text-ink font-bold hover:underline">
+                  {signedIn ? "ProofLoopを開く" : "ログインへ"}
                 </Link>
               </div>
             </div>
@@ -366,7 +287,7 @@ export default function SignupPage() {
 
               <div>
                 <label htmlFor="contact-email" className="block text-ink font-bold text-sm mb-2">
-                  よく確認する連絡先メールアドレス（連絡用）
+                  連絡先メールアドレス
                 </label>
                 <Input
                   id="contact-email"
@@ -377,7 +298,7 @@ export default function SignupPage() {
                   disabled={isLoading}
                 />
                 <p className="text-graphite/70 text-xs mt-2">
-                  ※選考の案内等はこちらに届きます
+                  応募に関する通知は、認証済みの大学メールアドレスに届きます。
                 </p>
               </div>
 
@@ -442,7 +363,8 @@ export default function SignupPage() {
                     disabled={isLoading}
                     className="w-full border border-rule focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-ink text-graphite bg-paper px-3 py-2"
                   >
-                    {ADMISSION_YEARS.map((y) => (
+                    <option value="">選択してください</option>
+                    {years.admission.map((y) => (
                       <option key={y} value={y}>
                         {y}年度
                       </option>
@@ -460,7 +382,8 @@ export default function SignupPage() {
                     disabled={isLoading}
                     className="w-full border border-rule focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-ink text-graphite bg-paper px-3 py-2"
                   >
-                    {GRADUATION_YEARS.map((y) => (
+                    <option value="">選択してください</option>
+                    {years.graduation.map((y) => (
                       <option key={y} value={y}>
                         {y}年度
                       </option>
@@ -494,60 +417,20 @@ export default function SignupPage() {
           )}
 
           {tab === "company" && (
-            <form
-              className="space-y-5"
-              onSubmit={handleSubmit(handleCompanySubmit, () => {
-                setSubmitError("入力内容を確認してください。");
-              })}
-            >
-              <div>
-                <label className="block text-ink font-bold text-sm mb-2">法人メールアドレス</label>
-                <Input
-                  type="email"
-                  placeholder="メールアドレスを入力"
-                  {...register("companyEmail")}
-                  disabled={isLoading}
-                  className={errors.companyEmail ? "border-seal" : ""}
-                />
-                {errors.companyEmail && <p className="mt-1 text-seal text-xs">{errors.companyEmail.message}</p>}
-              </div>
-              <div>
-                <label className="block text-ink font-bold text-sm mb-2">パスワード</label>
-                <Input
-                  type="password"
-                  placeholder={`パスワードを入力（${PASSWORD_PLACEHOLDER}）`}
-                  {...register("password")}
-                  disabled={isLoading}
-                  className={errors.password ? "border-seal" : ""}
-                />
-                {errors.password && <p className="mt-1 text-seal text-xs">{errors.password.message}</p>}
-              </div>
-              <div className="text-right">
-                <Link href="/login" className="text-sm text-graphite hover:text-ink hover:underline">
-                  パスワードを忘れた場合
-                </Link>
-              </div>
-              {submitError && <p className="text-sm text-seal" role="alert">{submitError}</p>}
-              <p className="text-xs text-graphite leading-relaxed">
-                登録することで、
-                <Link href="/terms" className="text-ink underline">
-                  利用規約
-                </Link>
-                および
-                <Link href="/privacy" className="text-ink underline">
-                  プライバシーポリシー
-                </Link>
-                に同意したものとみなします。
+            <section className="space-y-4">
+              <h2 className="font-bold text-ink">学生団体への協賛・学生向けサービスの掲載</h2>
+              <p className="text-sm leading-7 text-graphite">
+                現在、企業アカウントの新規登録は受け付けていません。ご相談は登録なしで承ります。
               </p>
-              <Button type="submit" variant="primary" className="w-full" disabled={isLoading}>
-                {isLoading ? "処理中..." : "登録"}
-              </Button>
-            </form>
+              <Link href="/for-companies" className="block text-center bg-ink text-paper px-4 py-3 text-sm font-bold">
+                企業向けの相談窓口へ
+              </Link>
+            </section>
           )}
 
           <p className="text-center text-graphite text-sm mt-8">
             すでにアカウントをお持ちの方は
-            <Link href="/login" className="text-ink font-bold hover:underline ml-1">
+            <Link href={studentPath("/login", org)} className="text-ink font-bold hover:underline ml-1">
               ログイン
             </Link>
           </p>

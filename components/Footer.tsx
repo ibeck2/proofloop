@@ -16,6 +16,7 @@ const GUIDE_LINKS = [
 const ABOUT_LINKS = [
   { href: "/about", label: "運営者情報" },
   { href: "/for-clubs", label: "サークル・学生団体の方へ" },
+  { href: "/for-companies", label: "企業の方へ（協賛・掲載）" },
   { href: "/terms", label: "利用規約" },
   { href: "/privacy", label: "プライバシーポリシー" },
   { href: "/listing-policy", label: "掲載ポリシー" },

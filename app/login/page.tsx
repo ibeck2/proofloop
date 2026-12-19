@@ -1,40 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Repeat } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
-import { CLAIM_RETURN_KEY } from "@/lib/claims/returnUrl";
-
-const OPERATIONS_EMAIL_WHITELIST = "ibeckzoom@gmail.com";
-const UNIVERSITY_DOMAIN_ERROR = "大学発行のメールアドレス（.ac.jpなど）を入力してください";
+import {
+  isAllowedUniversityDomainFromEmail,
+  normalizeEmail,
+  organizationFromSearch,
+  studentDestination,
+  studentPath,
+  UNIVERSITY_DOMAIN_ERROR,
+} from "@/lib/auth/student";
 
 type TabType = "student" | "company";
 
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-function isAllowedUniversityDomainFromEmail(email: string): boolean {
-  const normalized = normalizeEmail(email);
-  if (normalized === OPERATIONS_EMAIL_WHITELIST) {
-    return true;
-  }
-  const domain = normalized.split("@")[1];
-  return (
-    !!domain &&
-    (domain.endsWith(".ac.jp") ||
-      domain.endsWith(".waseda.jp") ||
-      domain === "keio.jp" ||
-      domain.endsWith(".keio.jp"))
-  );
-}
-
 export default function LoginPage() {
   const router = useRouter();
+  const [org, setOrg] = useState<string | null>(null);
+  useEffect(() => { setOrg(organizationFromSearch(window.location.search)); }, []);
   const [tab, setTab] = useState<TabType>("student");
   const [acEmail, setAcEmail] = useState("");
   const [companyEmail, setCompanyEmail] = useState("");
@@ -62,8 +49,12 @@ export default function LoginPage() {
       password: trimmedPassword,
     });
     if (error) {
-      console.error("Login Error:", error);
-      return { success: false, error: error.message ?? "ログインに失敗しました。" };
+      const message = error.code === "email_not_confirmed" && tab === "student"
+        ? "大学メールに届いた認証リンクを開いてください。届かない場合は下の「認証メールを再送する」から再送できます。"
+        : error.code === "invalid_credentials"
+          ? "メールアドレスまたはパスワードが正しくありません。"
+          : "ログインできませんでした。時間をおいてもう一度お試しください。";
+      return { success: false, error: message };
     }
     return { success: true };
   };
@@ -83,27 +74,14 @@ export default function LoginPage() {
     try {
       const result = await signIn(acEmail, password);
       if (result.success) {
-        // claim ページから来ていれば、そこへ戻す
-        try {
-          const back = sessionStorage.getItem(CLAIM_RETURN_KEY);
-          if (back) {
-            sessionStorage.removeItem(CLAIM_RETURN_KEY);
-            router.replace(back);
-            return;
-          }
-        } catch {
-          // 参照できなくても通常のフローに落ちるだけ
-        }
-        router.push("/mypage");
+        router.replace(studentDestination(org, true));
         return;
       }
       const msg = result.error ?? "ログインに失敗しました。";
       setErrorMessage(msg);
       toast.error(msg);
-    } catch (err) {
-      console.error("Login Error:", err);
-      const msg =
-        err instanceof Error ? err.message : "予期しないエラーが発生しました。";
+    } catch {
+      const msg = "ログインできませんでした。通信環境をご確認ください。";
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -118,16 +96,14 @@ export default function LoginPage() {
     try {
       const result = await signIn(companyEmail, companyPassword);
       if (result.success) {
-        router.push("/companydashboard");
+        router.push("/for-companies");
         return;
       }
       const msg = result.error ?? "ログインに失敗しました。";
       setErrorMessage(msg);
       toast.error(msg);
-    } catch (err) {
-      console.error("Login Error:", err);
-      const msg =
-        err instanceof Error ? err.message : "予期しないエラーが発生しました。";
+    } catch {
+      const msg = "ログインできませんでした。通信環境をご確認ください。";
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -226,9 +202,17 @@ export default function LoginPage() {
               >
                 {isLoading ? "処理中..." : "ログイン"}
               </Button>
+              <div className="space-y-3 text-center text-sm text-ink">
+                <Link className="block underline" href={studentPath("/login/reset", org)}>
+                  パスワードを忘れた方
+                </Link>
+                <Link className="block underline" href={studentPath("/login/confirm", org)}>
+                  認証メールを再送する
+                </Link>
+              </div>
               <p className="text-center text-sm text-graphite mt-4">
                 アカウントをお持ちでない方
-                <Link href="/signup" className="text-ink font-bold hover:underline ml-1">
+                <Link href={studentPath("/signup", org)} className="text-ink font-bold hover:underline ml-1">
                   はこちら
                 </Link>
               </p>
@@ -236,53 +220,58 @@ export default function LoginPage() {
           )}
 
           {tab === "company" && (
-            <form className="space-y-5" onSubmit={handleCompanySubmit}>
-              <div>
-                <label className="block text-ink font-bold text-sm mb-2">
-                  法人メールアドレス
-                </label>
-                <Input
-                  type="email"
-                  value={companyEmail}
-                  onChange={(e) => setCompanyEmail(e.target.value)}
-                  placeholder="メールアドレスを入力"
-                  disabled={isLoading}
-                />
-              </div>
-              <div>
-                <label className="block text-ink font-bold text-sm mb-2">
-                  パスワード
-                </label>
-                <Input
-                  type="password"
-                  value={companyPassword}
-                  onChange={(e) => setCompanyPassword(e.target.value)}
-                  placeholder="パスワードを入力"
-                  disabled={isLoading}
-                />
-              </div>
-              <div className="text-right">
-                <Link
-                  href="#"
-                  className="text-sm text-graphite hover:text-ink hover:underline"
-                >
-                  パスワードを忘れた場合
-                </Link>
-              </div>
-              {errorMessage && tab === "company" && (
-                <p className="text-sm text-seal" role="alert">
-                  {errorMessage}
-                </p>
-              )}
-              <Button
-                type="submit"
-                variant="primary"
-                className="w-full"
-                disabled={isLoading}
-              >
-                {isLoading ? "処理中..." : "ログイン"}
-              </Button>
-            </form>
+            <div className="space-y-5">
+              <p className="text-sm text-graphite leading-relaxed">
+                企業専用の管理画面と団体への直接送信は準備中です。協賛・掲載のご相談にログインは不要です。
+              </p>
+              <Link href="/for-companies" className="block text-center bg-ink px-4 py-3 font-bold text-sm text-paper">
+                企業向けの相談窓口へ
+              </Link>
+              <details>
+                <summary className="cursor-pointer text-sm text-ink">既存アカウントでログインする</summary>
+                <form className="mt-4 space-y-5" onSubmit={handleCompanySubmit}>
+                  <div>
+                    <label htmlFor="company-email" className="block text-ink font-bold text-sm mb-2">
+                      法人メールアドレス
+                    </label>
+                    <Input
+                      id="company-email"
+                      type="email"
+                      value={companyEmail}
+                      onChange={(e) => setCompanyEmail(e.target.value)}
+                      placeholder="メールアドレスを入力"
+                      disabled={isLoading}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="company-password" className="block text-ink font-bold text-sm mb-2">
+                      パスワード
+                    </label>
+                    <Input
+                      id="company-password"
+                      type="password"
+                      value={companyPassword}
+                      onChange={(e) => setCompanyPassword(e.target.value)}
+                      placeholder="パスワードを入力"
+                      disabled={isLoading}
+                    />
+                  </div>
+                  {errorMessage && tab === "company" && (
+                    <p className="text-sm text-seal" role="alert">
+                      {errorMessage}
+                    </p>
+                  )}
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    className="w-full"
+                    disabled={isLoading}
+                  >
+                    {isLoading ? "処理中..." : "ログイン"}
+                  </Button>
+                </form>
+              </details>
+            </div>
           )}
         </div>
       </div>

@@ -30,7 +30,7 @@ const DEFAULT_PERMISSIONS: OrganizationMemberPermissions = {
   can_edit_profile: false,
   can_manage_posts: true,
   can_manage_members: false,
-  can_manage_applications: true,
+  can_manage_applications: false,
   can_manage_finance: false,
 };
 
@@ -113,14 +113,14 @@ export default function ClubMembersSettingsPage() {
   const [editingMember, setEditingMember] = useState<OrganizationMemberRow | null>(
     null
   );
-  const [editRole, setEditRole] = useState<OrganizationMemberRole>("admin");
+  const [editRole, setEditRole] = useState<OrganizationMemberRole | "member">("admin");
   const [editTitle, setEditTitle] = useState("");
   const [editPermissions, setEditPermissions] =
     useState<OrganizationMemberPermissions>(DEFAULT_PERMISSIONS);
   const [editSubmitting, setEditSubmitting] = useState(false);
 
-  const canManage =
-    activeRole === "owner" || activeRole === "admin";
+  const isOwner = activeRole === "owner";
+  const canManage = isOwner || activeRole === "admin";
 
   const loadLists = useCallback(async () => {
     if (!orgId) return;
@@ -151,8 +151,7 @@ export default function ClubMembersSettingsPage() {
           can_manage_posts: m.can_manage_posts ?? DEFAULT_PERMISSIONS.can_manage_posts,
           can_manage_members: m.can_manage_members ?? DEFAULT_PERMISSIONS.can_manage_members,
           can_manage_applications:
-            m.can_manage_applications ??
-            DEFAULT_PERMISSIONS.can_manage_applications,
+            m.role === "owner" || m.can_manage_applications === true,
           can_manage_finance:
             m.can_manage_finance ?? DEFAULT_PERMISSIONS.can_manage_finance,
         }));
@@ -214,7 +213,7 @@ export default function ClubMembersSettingsPage() {
 
   const openEditModal = (member: OrganizationMemberRow) => {
     setEditingMember(member);
-    setEditRole((member.role === "owner" ? "owner" : "admin") as OrganizationMemberRole);
+    setEditRole(member.role === "owner" || member.role === "member" ? member.role : "admin");
     setEditTitle(member.title ?? "");
     setEditPermissions({
       can_edit_profile: member.can_edit_profile,
@@ -231,23 +230,27 @@ export default function ClubMembersSettingsPage() {
     setEditSubmitting(true);
     try {
       const trimmedTitle = editTitle.trim() || null;
-      const { error } = await supabase
+      const changes = {
+        role: editRole,
+        title: trimmedTitle,
+        ...editPermissions,
+        can_manage_applications: editRole === "owner" || editPermissions.can_manage_applications,
+      };
+      const { data: saved, error } = await supabase
         .from("organization_members")
-        .update({
-          role: editRole,
-          title: trimmedTitle,
-          ...editPermissions,
-        })
+        .update(changes)
         .eq("id", editingMember.id)
-        .eq("organization_id", orgId);
-      if (error) {
-        toast.error(error.message || "権限更新に失敗しました");
+        .eq("organization_id", orgId)
+        .select("id")
+        .maybeSingle();
+      if (error || !saved) {
+        toast.error("権限を更新できませんでした。メンバーとご自身の権限をご確認ください。");
         return;
       }
       setMembers((prev) =>
         prev.map((m) =>
           m.id === editingMember.id
-            ? { ...m, role: editRole, title: trimmedTitle, ...editPermissions }
+            ? { ...m, ...changes }
             : m
         )
       );
@@ -266,20 +269,6 @@ export default function ClubMembersSettingsPage() {
       return;
     }
     if (!orgId || !orgName) return;
-
-    const { data: registeredUsers, error: regErr } = await supabase
-      .from("users")
-      .select("id, email")
-      .ilike("email", email)
-      .limit(1);
-    if (regErr) {
-      toast.error("招待前チェックに失敗しました。時間をおいて再試行してください");
-      return;
-    }
-    if (!registeredUsers || registeredUsers.length === 0) {
-      toast.error("このメールアドレスはProofLoopに登録されていません");
-      return;
-    }
 
     const {
       data: { session },
@@ -409,9 +398,7 @@ export default function ClubMembersSettingsPage() {
           variant="primary"
           className="shrink-0 inline-flex items-center gap-2"
           onClick={() => {
-            if (activeRole !== "owner" && inviteRole === "owner") {
-              setInviteRole("admin");
-            }
+            setInviteRole("admin");
             setInvitePermissions(DEFAULT_PERMISSIONS);
             setModalOpen(true);
           }}
@@ -463,14 +450,18 @@ export default function ClubMembersSettingsPage() {
                     ))}
                   </div>
                   <div className="flex justify-end">
-                    <Button
-                      type="button"
-                      variant="outlineMuted"
-                      size="sm"
-                      onClick={() => openEditModal(m)}
-                    >
-                      権限を編集
-                    </Button>
+                    {isOwner || !m.can_manage_applications ? (
+                      <Button
+                        type="button"
+                        variant="outlineMuted"
+                        size="sm"
+                        onClick={() => openEditModal(m)}
+                      >
+                        権限を編集
+                      </Button>
+                    ) : (
+                      <span className="text-xs text-graphite/70">代表者のみ編集できます</span>
+                    )}
                   </div>
                 </li>
               ))}
@@ -524,7 +515,7 @@ export default function ClubMembersSettingsPage() {
           onClick={() => !inviteSubmitting && setModalOpen(false)}
         >
           <div
-            className="bg-paper rounded-lg shadow-xl max-w-md w-full p-6 border border-rule"
+            className="bg-paper rounded-lg shadow-xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 border border-rule"
             role="dialog"
             aria-modal="true"
             aria-labelledby="invite-modal-title"
@@ -578,16 +569,12 @@ export default function ClubMembersSettingsPage() {
                   </option>
                 </select>
                 <p className="text-xs text-graphite/70 mt-2 leading-relaxed">
-                  <strong>Owner</strong>
-                  ：団体の代表として、全ての管理機能と他の代表者の招待が可能です。
-                  <br />
-                  <strong>Admin</strong>
-                  ：入会応募者・メッセージ・イベント等の日常運用が可能です。代表者の招待は代表者のみが行えます。
+                  代表者は応募者情報とメッセージを確認できます。一般管理者が確認するには、
+                  代表者が「応募者管理」を有効にしてください。
                 </p>
                 {activeRole !== "owner" && (
                   <p className="text-xs text-ink font-bold mt-2">
-                    あなたは Admin のため、Owner
-                    の招待は送信できません（代表者のみ）。
+                    代表者と応募担当者の招待は代表者のみが行えます。
                   </p>
                 )}
               </div>
@@ -603,7 +590,8 @@ export default function ClubMembersSettingsPage() {
                     >
                       <input
                         type="checkbox"
-                        checked={invitePermissions[perm.key]}
+                        disabled={perm.key === "can_manage_applications" && (!isOwner || inviteRole === "owner")}
+                        checked={(perm.key === "can_manage_applications" && inviteRole === "owner") || invitePermissions[perm.key]}
                         onChange={(e) =>
                           setInvitePermissions((prev) => ({
                             ...prev,
@@ -645,7 +633,7 @@ export default function ClubMembersSettingsPage() {
           onClick={() => !editSubmitting && setEditingMember(null)}
         >
           <div
-            className="bg-paper rounded-lg shadow-xl max-w-md w-full p-6 border border-rule"
+            className="bg-paper rounded-lg shadow-xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 border border-rule"
             role="dialog"
             aria-modal="true"
             aria-labelledby="member-edit-modal-title"
@@ -667,13 +655,17 @@ export default function ClubMembersSettingsPage() {
                 </label>
                 <select
                   value={editRole}
-                  onChange={(e) =>
-                    setEditRole(e.target.value as OrganizationMemberRole)
-                  }
+                  onChange={(e) => {
+                    setEditRole(e.target.value as OrganizationMemberRole | "member");
+                    if (editRole === "owner") {
+                      setEditPermissions((prev) => ({ ...prev, can_manage_applications: false }));
+                    }
+                  }}
                   className="w-full border border-rule rounded-md px-3 py-2 bg-paper text-graphite"
                 >
+                  {editingMember.role === "member" && <option value="member">Member（限定）</option>}
                   <option value="admin">Admin（一般管理者）</option>
-                  <option value="owner" disabled={activeRole !== "owner"}>
+                  <option value="owner" disabled={!isOwner}>
                     Owner（代表者）— 代表者のみ
                   </option>
                 </select>
@@ -720,7 +712,8 @@ export default function ClubMembersSettingsPage() {
                     >
                       <input
                         type="checkbox"
-                        checked={editPermissions[perm.key]}
+                        disabled={perm.key === "can_manage_applications" && (!isOwner || editRole === "owner")}
+                        checked={(perm.key === "can_manage_applications" && editRole === "owner") || editPermissions[perm.key]}
                         onChange={(e) =>
                           setEditPermissions((prev) => ({
                             ...prev,
