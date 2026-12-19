@@ -13,7 +13,7 @@ export default function ListingNotice() {
       <div className="max-w-[1100px] mx-auto px-6 py-8 flex flex-col gap-2">
         <h2 className="text-ink font-bold text-sm">この掲載について</h2>
         <p className="text-graphite text-xs leading-relaxed">
-          このページは、団体または大学が公開している情報をもとに {COMPANY.serviceName} が作成しています。
+          掲載情報は、団体または大学が公開している情報をもとに {COMPANY.serviceName} が作成しています。
           掲載の停止や内容の訂正をご希望の場合は{" "}
           <a href={`mailto:${COMPANY.contactEmail}`} className="text-ink underline">
             {COMPANY.contactEmail}
@@ -21,7 +21,7 @@ export default function ListingNotice() {
           までご連絡ください。理由の説明は不要です。
         </p>
         <p className="text-graphite text-xs leading-relaxed">
-          団体としてアカウントを登録いただくと、掲載内容をご自身で編集できます。詳しくは{" "}
+          代表者の方は、<Link href="/for-clubs#start" className="text-ink underline">団体ページの管理を始める手順</Link>をご確認ください。掲載の基準は{" "}
           <Link href="/listing-policy" className="text-ink underline">
             掲載ポリシー
           </Link>

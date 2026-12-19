@@ -118,7 +118,7 @@ export default function LoginPage() {
     try {
       const result = await signIn(companyEmail, companyPassword);
       if (result.success) {
-        router.push("/companydashboard");
+        router.push("/for-companies");
         return;
       }
       const msg = result.error ?? "ログインに失敗しました。";
@@ -236,53 +236,58 @@ export default function LoginPage() {
           )}
 
           {tab === "company" && (
-            <form className="space-y-5" onSubmit={handleCompanySubmit}>
-              <div>
-                <label className="block text-ink font-bold text-sm mb-2">
-                  法人メールアドレス
-                </label>
-                <Input
-                  type="email"
-                  value={companyEmail}
-                  onChange={(e) => setCompanyEmail(e.target.value)}
-                  placeholder="メールアドレスを入力"
-                  disabled={isLoading}
-                />
-              </div>
-              <div>
-                <label className="block text-ink font-bold text-sm mb-2">
-                  パスワード
-                </label>
-                <Input
-                  type="password"
-                  value={companyPassword}
-                  onChange={(e) => setCompanyPassword(e.target.value)}
-                  placeholder="パスワードを入力"
-                  disabled={isLoading}
-                />
-              </div>
-              <div className="text-right">
-                <Link
-                  href="#"
-                  className="text-sm text-graphite hover:text-ink hover:underline"
-                >
-                  パスワードを忘れた場合
-                </Link>
-              </div>
-              {errorMessage && tab === "company" && (
-                <p className="text-sm text-seal" role="alert">
-                  {errorMessage}
-                </p>
-              )}
-              <Button
-                type="submit"
-                variant="primary"
-                className="w-full"
-                disabled={isLoading}
-              >
-                {isLoading ? "処理中..." : "ログイン"}
-              </Button>
-            </form>
+            <div className="space-y-5">
+              <p className="text-sm text-graphite leading-relaxed">
+                企業専用の管理画面と団体への直接送信は準備中です。協賛・掲載のご相談にログインは不要です。
+              </p>
+              <Link href="/for-companies" className="block text-center bg-ink px-4 py-3 font-bold text-sm text-paper">
+                企業向けの相談窓口へ
+              </Link>
+              <details>
+                <summary className="cursor-pointer text-sm text-ink">既存アカウントでログインする</summary>
+                <form className="mt-4 space-y-5" onSubmit={handleCompanySubmit}>
+                  <div>
+                    <label htmlFor="company-email" className="block text-ink font-bold text-sm mb-2">
+                      法人メールアドレス
+                    </label>
+                    <Input
+                      id="company-email"
+                      type="email"
+                      value={companyEmail}
+                      onChange={(e) => setCompanyEmail(e.target.value)}
+                      placeholder="メールアドレスを入力"
+                      disabled={isLoading}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="company-password" className="block text-ink font-bold text-sm mb-2">
+                      パスワード
+                    </label>
+                    <Input
+                      id="company-password"
+                      type="password"
+                      value={companyPassword}
+                      onChange={(e) => setCompanyPassword(e.target.value)}
+                      placeholder="パスワードを入力"
+                      disabled={isLoading}
+                    />
+                  </div>
+                  {errorMessage && tab === "company" && (
+                    <p className="text-sm text-seal" role="alert">
+                      {errorMessage}
+                    </p>
+                  )}
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    className="w-full"
+                    disabled={isLoading}
+                  >
+                    {isLoading ? "処理中..." : "ログイン"}
+                  </Button>
+                </form>
+              </details>
+            </div>
           )}
         </div>
       </div>

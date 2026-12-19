@@ -1,10 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { studyYears } from "@/lib/auth/studyYears";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Mail, Repeat } from "lucide-react";
 import { Button, Input } from "@/components/ui";
@@ -12,10 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { CLAIM_RETURN_KEY } from "@/lib/claims/returnUrl";
 import { SITE_URL } from "@/lib/site-url";
 import {
-  PASSWORD_MIN_LENGTH,
   PASSWORD_PLACEHOLDER,
-  PASSWORD_REQUIRED_MESSAGE,
-  PASSWORD_TOO_SHORT_MESSAGE,
   validateNewPassword,
 } from "@/lib/auth/password";
 import {
@@ -26,20 +21,9 @@ import {
 
 type TabType = "student" | "company";
 
-/** 運営アカウント特例：大学メール欄・企業タブでこのアドレスと完全一致のときの扱いに使用 */
+/** 運営アカウント特例：大学メール欄でこのアドレスと完全一致のときの扱いに使用 */
 const OPERATIONS_EMAIL_WHITELIST = "ibeckzoom@gmail.com";
-const EMAIL_REGEX = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
 const UNIVERSITY_DOMAIN_ERROR = "大学発行のメールアドレス（.ac.jpなど）を入力してください";
-
-const companySignupSchema = z.object({
-  companyEmail: z.string().min(1, "法人メールアドレスを入力してください").email("正しいメールアドレスを入力してください"),
-  password: z
-    .string()
-    .min(1, PASSWORD_REQUIRED_MESSAGE)
-    .min(PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT_MESSAGE),
-});
-
-type CompanySignupForm = z.infer<typeof companySignupSchema>;
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -61,7 +45,6 @@ function isAllowedUniversityDomainFromEmail(email: string): boolean {
 }
 
 export default function SignupPage() {
-  const router = useRouter();
   const [tab, setTab] = useState<TabType>("student");
 
   // Student state
@@ -72,8 +55,8 @@ export default function SignupPage() {
   const [university, setUniversity] = useState("");
   const [universityOther, setUniversityOther] = useState("");
   const [faculty, setFaculty] = useState("");
-  const [admissionYear, setAdmissionYear] = useState("2026");
-  const [graduationYear, setGraduationYear] = useState("2026");
+  const [admissionYear, setAdmissionYear] = useState("");
+  const [graduationYear, setGraduationYear] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [signupSuccess, setSignupSuccess] = useState(false);
@@ -84,18 +67,9 @@ export default function SignupPage() {
   // sessionStorage を共有しない）。読むだけで消費しない。
   const [claimReturnPath, setClaimReturnPath] = useState<string | null>(null);
 
-  // Company state (keep existing)
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<CompanySignupForm>({
-    resolver: zodResolver(companySignupSchema),
-    defaultValues: { companyEmail: "", password: "" },
-  });
-
-  const ADMISSION_YEARS = ["2022", "2023", "2024", "2025", "2026"];
-  const GRADUATION_YEARS = ["2026", "2027", "2028", "2029", "2030"];
+  // 静的生成時の年度を固定せず、表示時点で計算する。
+  const [years, setYears] = useState<ReturnType<typeof studyYears>>({ admission: [], graduation: [] });
+  useEffect(() => { setYears(studyYears(new Date())); }, []);
 
   const handleStudentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,6 +119,11 @@ export default function SignupPage() {
     }
     if (!graduationYear) {
       setSubmitError("卒業予定年度を選択してください。");
+      return;
+    }
+
+    if (Number(graduationYear) < Number(admissionYear)) {
+      setSubmitError("卒業予定年度が入学年度より前になっています。");
       return;
     }
 
@@ -215,29 +194,6 @@ export default function SignupPage() {
       }
       setSignupSuccess(true);
       setSentEmail(uEmail);
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "登録に失敗しました。");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleCompanySubmit = async (data: CompanySignupForm) => {
-    setSubmitError(null);
-    const email = normalizeEmail(data.companyEmail);
-    if (email === OPERATIONS_EMAIL_WHITELIST) {
-      router.push("/companydashboard");
-      return;
-    }
-    if (isLoading) return;
-    setIsLoading(true);
-    try {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password: data.password,
-      });
-      if (error) throw error;
-      router.push("/companydashboard");
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "登録に失敗しました。");
     } finally {
@@ -442,7 +398,8 @@ export default function SignupPage() {
                     disabled={isLoading}
                     className="w-full border border-rule focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-ink text-graphite bg-paper px-3 py-2"
                   >
-                    {ADMISSION_YEARS.map((y) => (
+                    <option value="">選択してください</option>
+                    {years.admission.map((y) => (
                       <option key={y} value={y}>
                         {y}年度
                       </option>
@@ -460,7 +417,8 @@ export default function SignupPage() {
                     disabled={isLoading}
                     className="w-full border border-rule focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-ink text-graphite bg-paper px-3 py-2"
                   >
-                    {GRADUATION_YEARS.map((y) => (
+                    <option value="">選択してください</option>
+                    {years.graduation.map((y) => (
                       <option key={y} value={y}>
                         {y}年度
                       </option>
@@ -494,55 +452,15 @@ export default function SignupPage() {
           )}
 
           {tab === "company" && (
-            <form
-              className="space-y-5"
-              onSubmit={handleSubmit(handleCompanySubmit, () => {
-                setSubmitError("入力内容を確認してください。");
-              })}
-            >
-              <div>
-                <label className="block text-ink font-bold text-sm mb-2">法人メールアドレス</label>
-                <Input
-                  type="email"
-                  placeholder="メールアドレスを入力"
-                  {...register("companyEmail")}
-                  disabled={isLoading}
-                  className={errors.companyEmail ? "border-seal" : ""}
-                />
-                {errors.companyEmail && <p className="mt-1 text-seal text-xs">{errors.companyEmail.message}</p>}
-              </div>
-              <div>
-                <label className="block text-ink font-bold text-sm mb-2">パスワード</label>
-                <Input
-                  type="password"
-                  placeholder={`パスワードを入力（${PASSWORD_PLACEHOLDER}）`}
-                  {...register("password")}
-                  disabled={isLoading}
-                  className={errors.password ? "border-seal" : ""}
-                />
-                {errors.password && <p className="mt-1 text-seal text-xs">{errors.password.message}</p>}
-              </div>
-              <div className="text-right">
-                <Link href="/login" className="text-sm text-graphite hover:text-ink hover:underline">
-                  パスワードを忘れた場合
-                </Link>
-              </div>
-              {submitError && <p className="text-sm text-seal" role="alert">{submitError}</p>}
-              <p className="text-xs text-graphite leading-relaxed">
-                登録することで、
-                <Link href="/terms" className="text-ink underline">
-                  利用規約
-                </Link>
-                および
-                <Link href="/privacy" className="text-ink underline">
-                  プライバシーポリシー
-                </Link>
-                に同意したものとみなします。
+            <section className="space-y-4">
+              <h2 className="font-bold text-ink">学生団体への協賛・学生向けサービスの掲載</h2>
+              <p className="text-sm leading-7 text-graphite">
+                現在、企業アカウントの新規登録は受け付けていません。ご相談は登録なしで承ります。
               </p>
-              <Button type="submit" variant="primary" className="w-full" disabled={isLoading}>
-                {isLoading ? "処理中..." : "登録"}
-              </Button>
-            </form>
+              <Link href="/for-companies" className="block text-center bg-ink text-paper px-4 py-3 text-sm font-bold">
+                企業向けの相談窓口へ
+              </Link>
+            </section>
           )}
 
           <p className="text-center text-graphite text-sm mt-8">

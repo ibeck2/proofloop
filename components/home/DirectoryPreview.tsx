@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import type { UniversityCount } from "@/lib/home/homeData";
+import { universityDirectoryPath } from "@/lib/organizations/universityDirectory";
 
 type Props = { universityCounts: UniversityCount[] };
 
@@ -12,7 +13,7 @@ export default function DirectoryPreview({ universityCounts }: Props) {
       <div className="flex flex-col gap-1.5">
         <h2
           id="directory-heading"
-          className="font-mincho font-bold text-ink text-2xl md:text-3xl"
+          className="scroll-mt-20 font-mincho font-bold text-ink text-2xl md:text-3xl"
         >
           大学から探す
         </h2>
@@ -25,7 +26,8 @@ export default function DirectoryPreview({ universityCounts }: Props) {
         {universityCounts.map((item) => (
           <li key={item.university} className="border-b border-rule">
             <Link
-              href={`/search?university=${encodeURIComponent(item.university)}`}
+              href={universityDirectoryPath(item.university) ?? `/search?university=${encodeURIComponent(item.university)}`}
+              prefetch={false}
               className="group flex items-center gap-4 py-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               <span className="font-body text-sm md:text-base text-ink group-hover:underline underline-offset-4">

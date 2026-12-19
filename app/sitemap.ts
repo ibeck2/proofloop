@@ -1,6 +1,10 @@
 import { MetadataRoute } from "next";
 import { createClient } from "@supabase/supabase-js";
+import { OPERATIONS_ORGANIZATION_ID } from "@/lib/organizations/directory";
+import { universityDirectoryPath } from "@/lib/organizations/universityDirectory";
 import { SITE_URL } from "@/lib/site-url";
+
+export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // ── 静的ページ ──────────────────────────────
@@ -114,10 +118,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.8,
     },
     {
-      url: `${SITE_URL}/guide/articles`,
-      lastModified: new Date(),
-      changeFrequency: "weekly",
-      priority: 0.7,
+      url: `${SITE_URL}/for-companies`,
+      changeFrequency: "monthly",
+      priority: 0.6,
     },
     {
       url: `${SITE_URL}/guide/baito`,
@@ -157,6 +160,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
+  let universityPages: MetadataRoute.Sitemap = [];
   let orgPages: MetadataRoute.Sitemap = [];
   let articlePages: MetadataRoute.Sitemap = [];
   if (supabaseUrl && supabaseAnonKey) {
@@ -168,27 +172,30 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       // sitemap 1ファイルあたりの上限は50,000 URL なので、全件を1ファイルに入れて問題ない。
       const PAGE_SIZE = 1000;
       const MAX_ROWS = 50000;
-      const orgs: Array<{ id: string; created_at: string | null }> = [];
+      // 一括登録で作成時刻が同じ団体が多い。最後に取得した一意なIDから次を読む。
+      const orgs: Array<{ id: string; university: string | null; created_at: string | null }> = [];
 
       for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
-        const { data, error } = await supabase
+        let query = supabase
           .from("organizations")
-          .select("id, created_at")
+          .select("id, university, created_at")
           .eq("is_approved", true)
-          .order("created_at", { ascending: false })
-          .range(from, from + PAGE_SIZE - 1);
+          .neq("id", OPERATIONS_ORGANIZATION_ID)
+          .order("id")
+          .limit(PAGE_SIZE);
+        if (orgs.length) query = query.gt("id", orgs[orgs.length - 1].id);
+        const { data, error } = await query;
 
-        if (error) {
-          // 途中で失敗した場合、それまでに取れたぶんは活かす。
-          // 全部落とすより、一部でも送信できたほうがましなため。
-          console.error("sitemap: organizations fetch failed", error);
-          break;
-        }
-
-        const page = data ?? [];
-        orgs.push(...page);
-        if (page.length < PAGE_SIZE) break;
+        // 途中で失敗したら不完全なXMLを再生成しない。
+        if (error || !data) throw new Error("sitemap: organizations fetch failed");
+        if (!data.length) break;
+        orgs.push(...data);
       }
+
+      const universityPaths = new Set(orgs.map(org => universityDirectoryPath(org.university ?? "")));
+      universityPages = Array.from(universityPaths).flatMap(path =>
+        path ? [{ url: SITE_URL + path, changeFrequency: "weekly" as const, priority: 0.8 }] : []
+      );
 
       orgPages = orgs.map((org) => ({
         url: `${SITE_URL}/organizations/${org.id}`,
@@ -207,31 +214,30 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           .select("slug, published_at")
           .eq("status", "published")
           .order("published_at", { ascending: false })
+          .order("slug")
           .range(from, from + PAGE_SIZE - 1);
 
-        if (error) {
-          console.error("sitemap: guide_articles fetch failed", error);
-          break;
-        }
+        if (error || !data) throw new Error("sitemap: guide_articles fetch failed");
 
-        const page = data ?? [];
+        const page = data;
         articles.push(...page);
         if (page.length < PAGE_SIZE) break;
       }
 
+      if (articles.length) staticPages.push({ url: SITE_URL + "/guide/articles", changeFrequency: "weekly", priority: 0.7 });
       articlePages = articles.map((a) => ({
         url: `${SITE_URL}/guide/${a.slug}`,
         lastModified: new Date(a.published_at ?? new Date()),
         changeFrequency: "monthly" as const,
         priority: 0.7,
       }));
-    } catch {
-      // 取得失敗時は静的ページのみ返す
-      console.error("sitemap: organizations または guide_articles の取得に失敗しました");
+    } catch (error) {
+      console.error("sitemap: データ取得に失敗しました");
+      throw error;
     }
   } else {
     console.warn("sitemap: Supabase env not set — 静的ページのみ生成します");
   }
 
-  return [...staticPages, ...orgPages, ...articlePages];
+  return [...staticPages, ...universityPages, ...orgPages, ...articlePages];
 }

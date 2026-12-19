@@ -49,19 +49,26 @@ const SETUP_STEPS = [
   {
     n: "1",
     title: "アカウントを登録する",
-    body: "団体の代表者がアカウントを作成します。登録後、運営が団体情報を確認して承認します。承認されるまでは団体ページは公開されません。",
+    body: "代表者が大学のメールアドレスで個人登録し、確認メール内のリンクを開いてログインします。",
     href: "/signup",
     linkLabel: "新規登録へ",
   },
   {
     n: "2",
-    title: "団体プロフィールを埋める",
+    title: "掲載済みの団体を探して申請する",
+    body: "専用の申請リンクが届いている方は、そのリンクから手続きしてください。リンクがない方は「応募・所属団体」で団体名を検索し、大学と団体名を確認して「この団体の管理者になる（申請）」を選びます。見つからない場合は略称や旧称も確認し、未掲載の場合だけ新規団体を申請してください。",
+    href: "/mypage/applications",
+    linkLabel: "応募・所属団体へ",
+  },
+  {
+    n: "3",
+    title: "承認後に団体プロフィールを埋める",
     body: "団体名・大学・分野に加えて、活動内容の説明や公式サイト・SNSを登録します。ここが検索結果と団体ページに出る情報なので、最初にきちんと埋めるほど後が楽です。",
     href: "/club/profile",
     linkLabel: "団体プロフィール",
   },
   {
-    n: "3",
+    n: "4",
     title: "メンバーを招待する",
     body: "招待リンクを発行して幹部やメンバーを追加します。権限を分けられるので、会計や新歓担当だけに必要な画面を渡せます。",
     href: "/club/settings/members",
@@ -101,7 +108,7 @@ const FEATURES = [
     Icon: MessageSquare,
     name: "メッセージ",
     href: "/club/messages",
-    body: "興味を持った学生や企業とのやり取りをここに集約します。個人のLINEを教えずに連絡を取れます。",
+    body: "応募した学生とのやり取りをここで確認できます。現在、企業との連絡には対応していません。",
   },
   {
     Icon: Images,
@@ -153,10 +160,10 @@ export default function ManualPage() {
         {/* ── 最初にやること ── */}
         <section className="flex flex-col gap-6">
           <h2 className="text-ink text-xl md:text-2xl font-black font-mincho">
-            まず、この3つを終わらせる
+            団体の管理を始める4つの手順
           </h2>
           <p className="text-graphite text-sm leading-relaxed">
-            ここまで終われば団体ページが公開され、学生から見つけてもらえる状態になります。所要時間は15分ほどです。
+            すでに団体名が掲載されていても、代表者による管理には申請と運営の確認が必要です。
           </p>
           <ol className="flex flex-col gap-4">
             {SETUP_STEPS.map((s) => (
@@ -179,10 +186,9 @@ export default function ManualPage() {
             ))}
           </ol>
           <div className="border border-rule bg-mist p-5">
-            <p className="text-ink font-bold text-sm">承認されるまで団体ページは公開されません</p>
+            <p className="text-ink font-bold text-sm">新歓の告知前に応募の受付状況を確認してください</p>
             <p className="text-graphite text-sm leading-relaxed mt-2">
-              登録内容は運営が確認しています。掲載されている団体はすべて承認済みなので、
-              学生から見たときの信頼性を保つための仕組みです。承認までに時間がかかる場合があります。
+              管理者申請の承認だけでは応募受付が始まらない場合があります。団体の公開ページで応募ボタンが表示されない場合は、団体のページURLを添えて、ページ下部の窓口にご相談ください。
             </p>
           </div>
         </section>

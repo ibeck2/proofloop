@@ -27,6 +27,8 @@ import { useSavedOrganizations } from "@/hooks/useSavedOrganizations";
 import OrganizationPageViewTracker from "@/components/OrganizationPageViewTracker";
 import type { Application, ProfileForEntry } from "@/lib/types/application";
 import type { OrganizationClaimStatus } from "@/lib/claims/types";
+import { OPERATIONS_ORGANIZATION_ID } from "@/lib/organizations/directory";
+import { universityDirectoryPath } from "@/lib/organizations/universityDirectory";
 import { resolveEntryAvailability } from "@/lib/organizations/entryAvailability";
 
 export type EventRow = {
@@ -397,6 +399,7 @@ export default function OrganizationDetailClient({
   };
 
   const entryAvailability = resolveEntryAvailability(claimStatus);
+  const universityPath = universityDirectoryPath(org.university ?? "");
   const name = org.name ?? "（団体名なし）";
   const formatEventDate = (iso: string) => {
     const d = new Date(iso);
@@ -420,10 +423,10 @@ export default function OrganizationDetailClient({
       <OrganizationPageViewTracker organizationId={org.id} />
       <main className="max-w-4xl mx-auto px-4 py-8 pb-20 md:pb-12">
         <Link
-          href="/search"
+          href={universityPath ?? "/search"}
           className="text-ink text-sm font-bold mb-6 inline-flex items-center gap-1 hover:underline underline-offset-4"
         >
-          ← 検索に戻る
+          ← {universityPath ? org.university + "の団体一覧" : "団体検索"}
         </Link>
 
         {/* ヘッダーエリア */}
@@ -496,11 +499,34 @@ export default function OrganizationDetailClient({
         {/* エントリーCTA */}
         <div className="py-4 border-b border-rule">
           {entryAvailability !== "available" ? (
-            <p className="text-graphite/70 text-sm text-center py-6 border border-dashed border-rule rounded-lg bg-mist">
-              {entryAvailability === "frozen"
-                ? "この団体は現在、掲載内容の確認作業中のため、応募・メッセージ機能を一時停止しています。"
-                : "この団体のページはまだProofLoop運営による確認が済んでいません。応募・メッセージ機能は現在ご利用いただけません。"}
-            </p>
+            <div className="text-graphite text-sm leading-7 p-5 border border-rule bg-mist">
+              {entryAvailability === "frozen" ? (
+                <p>掲載内容の確認中のため、応募とメッセージの受付を一時停止しています。</p>
+              ) : (
+                <>
+                  <p>このページでは現在、応募やメッセージを受け付けていません。</p>
+                  {xUrl || instaUrl || org.line_url || org.website_url ? (
+                    <button
+                      type="button"
+                      className="font-bold text-ink underline underline-offset-4"
+                      onClick={() => {
+                        setActiveTab("overview");
+                        requestAnimationFrame(() => document.getElementById("org-contacts")?.focus());
+                      }}
+                    >
+                      公開されているSNS・連絡先を見る
+                    </button>
+                  ) : <p>公開されている連絡先はありません。</p>}
+                  {org.id !== OPERATIONS_ORGANIZATION_ID && (
+                    <p className="mt-3 pt-3 border-t border-rule">
+                      団体の代表者の方へ　<Link href={session ? "/mypage/applications" : "/for-clubs#start"} className="font-bold text-ink underline underline-offset-4">
+                        {session ? "団体を検索して管理者申請へ" : "このページの管理を始める手順"}
+                      </Link>
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
           ) : session ? (
             application ? (
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -599,7 +625,7 @@ export default function OrganizationDetailClient({
                 <p className="text-graphite/70 italic">活動内容は未登録です。</p>
               )}
               <div className="mt-8">
-                <h3 className="text-base font-bold font-mincho text-ink mb-3">公式SNS・連絡先</h3>
+                <h3 id="org-contacts" tabIndex={-1} className="scroll-mt-24 text-base font-bold font-mincho text-ink mb-3">公開されているSNS・連絡先</h3>
                 <div className="flex flex-wrap gap-4">
                   {xUrl && (
                     <a

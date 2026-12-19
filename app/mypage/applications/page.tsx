@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { ChevronRight, Plus, Mail, Users, ClipboardList, MessageCircle, X } from "lucide-react";
+import { OPERATIONS_ORGANIZATION_ID } from "@/lib/organizations/directory";
 import { supabase } from "@/lib/supabase";
 import { asRows } from "@/lib/supabase-rows";
 import { Input, Button } from "@/components/ui";
@@ -143,7 +144,8 @@ export default function MypageApplicationsPage() {
     if (!keyword) {
       setSearchResults([]);
       setPendingAdminOrgIds(new Set());
-      setHasSearched(true);
+      setHasSearched(false);
+      toast.error("団体名を入力してください");
       return;
     }
     setIsSearching(true);
@@ -152,6 +154,8 @@ export default function MypageApplicationsPage() {
       const { data: rows, error } = await supabase
         .from("organizations")
         .select("id, name, university, category")
+        .neq("id", OPERATIONS_ORGANIZATION_ID)
+        .eq("is_approved", true)
         .ilike("name", `%${keyword}%`)
         .limit(20);
       if (error) throw error;
@@ -180,6 +184,8 @@ export default function MypageApplicationsPage() {
         setPendingAdminOrgIds(new Set());
       }
     } catch {
+      setHasSearched(false);
+      toast.error("検索できませんでした。時間をおいて再度お試しください。");
       setSearchResults([]);
       setPendingAdminOrgIds(new Set());
     } finally {
@@ -289,7 +295,7 @@ export default function MypageApplicationsPage() {
   if (!userId) {
     return (
       <main className="max-w-7xl mx-auto px-4 py-8 md:py-12">
-        <p className="text-graphite text-sm">ログインが必要です。</p>
+        <p className="text-graphite text-sm">団体の管理者申請・応募状況の確認には<Link href="/login" className="text-ink underline">ログイン</Link>が必要です。初めての方は<Link href="/signup" className="text-ink underline">個人登録</Link>からお進みください。</p>
       </main>
     );
   }
@@ -318,7 +324,7 @@ export default function MypageApplicationsPage() {
         ) : hasSearched ? (
           searchResults.length === 0 ? (
             <div className="text-graphite/70 text-sm py-6 text-center bg-paper border border-rule rounded p-6">
-              <p>該当する団体が見つかりませんでした</p>
+              <p>該当する団体が見つかりませんでした。別の表記でも検索し、未掲載の場合のみ新規申請してください。</p>
               <button
                 type="button"
                 onClick={openAdminRequestNew}
