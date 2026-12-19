@@ -120,7 +120,7 @@ export async function POST(request: Request) {
     const canEditProfile = b.can_edit_profile === true;
     const canManagePosts = b.can_manage_posts === true;
     const canManageMembers = b.can_manage_members === true;
-    const canManageApplications = b.can_manage_applications === true;
+    const canManageApplications = roleRaw === "owner" || b.can_manage_applications === true;
     const canManageFinance = b.can_manage_finance === true;
 
     if (!organizationId || !email) {
@@ -131,25 +131,6 @@ export async function POST(request: Request) {
     }
 
     email = email.toLowerCase();
-
-    // 招待は登録済みユーザーのみ（public.users にメールがあること）に制限
-    const { data: registeredUsers, error: regErr } = await supabase
-      .from("users")
-      .select("id, email")
-      .ilike("email", email)
-      .limit(1);
-    if (regErr) {
-      return NextResponse.json(
-        { error: "招待対象ユーザーの確認に失敗しました" },
-        { status: 500 }
-      );
-    }
-    if (!registeredUsers || registeredUsers.length === 0) {
-      return NextResponse.json(
-        { error: "このメールアドレスはProofLoopに登録されていません" },
-        { status: 400 }
-      );
-    }
 
     if (roleRaw !== "owner" && roleRaw !== "admin") {
       return NextResponse.json(
@@ -184,6 +165,32 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "代表者（Owner）の招待は代表者のみが行えます" },
         { status: 403 }
+      );
+    }
+
+    if (canManageApplications && myRole !== "owner") {
+      return NextResponse.json(
+        { error: "応募者管理の権限を付与できるのは代表者のみです" },
+        { status: 403 }
+      );
+    }
+
+    // 招待は登録済みユーザーのみ（public.users にメールがあること）に制限
+    const { data: registeredUsers, error: regErr } = await supabase
+      .from("users")
+      .select("id")
+      .ilike("email", email.replace(/[\\%_]/g, "\\$&"))
+      .limit(1);
+    if (regErr) {
+      return NextResponse.json(
+        { error: "招待対象ユーザーの確認に失敗しました" },
+        { status: 500 }
+      );
+    }
+    if (!registeredUsers || registeredUsers.length === 0) {
+      return NextResponse.json(
+        { error: "このメールアドレスはProofLoopに登録されていません" },
+        { status: 400 }
       );
     }
 
@@ -231,40 +238,12 @@ export async function POST(request: Request) {
       can_manage_applications: canManageApplications,
       can_manage_finance: canManageFinance,
     };
-    let inserted: { token: string } | null = null;
-    let insErr: { code?: string; message?: string } | null = null;
-    {
-      const fullInsert = await supabase
-        .from("organization_invitations")
-        .insert(invitePayload)
-        .select("token")
-        .single();
-      inserted = fullInsert.data as { token: string } | null;
-      insErr = fullInsert.error;
-
-      if (fullInsert.error) {
-        const msg = (fullInsert.error.message || "").toLowerCase();
-        const likelyMissingColumn =
-          msg.includes("column") ||
-          msg.includes("does not exist") ||
-          msg.includes("schema cache") ||
-          fullInsert.error.code === "PGRST204";
-        if (likelyMissingColumn) {
-          const fallbackInsert = await supabase
-            .from("organization_invitations")
-            .insert({
-              organization_id: organizationId,
-              email,
-              role: roleRaw,
-              invited_by: user.id,
-            })
-            .select("token")
-            .single();
-          inserted = fallbackInsert.data as { token: string } | null;
-          insErr = fallbackInsert.error;
-        }
-      }
-    }
+    // 旧スキーマでは応募者管理が省略時に有効になるため、権限なしの再試行はしない。
+    const { data: inserted, error: insErr } = await supabase
+      .from("organization_invitations")
+      .insert(invitePayload)
+      .select("token")
+      .single();
 
     if (insErr) {
       if (insErr.code === "23505") {
@@ -280,7 +259,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const token = (inserted as { token: string }).token;
+    const token = inserted?.token;
     if (!token) {
       return NextResponse.json(
         { error: "招待トークンの取得に失敗しました" },

@@ -1,40 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Repeat } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
-import { CLAIM_RETURN_KEY } from "@/lib/claims/returnUrl";
-
-const OPERATIONS_EMAIL_WHITELIST = "ibeckzoom@gmail.com";
-const UNIVERSITY_DOMAIN_ERROR = "大学発行のメールアドレス（.ac.jpなど）を入力してください";
+import {
+  isAllowedUniversityDomainFromEmail,
+  normalizeEmail,
+  organizationFromSearch,
+  studentDestination,
+  studentPath,
+  UNIVERSITY_DOMAIN_ERROR,
+} from "@/lib/auth/student";
 
 type TabType = "student" | "company";
 
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-function isAllowedUniversityDomainFromEmail(email: string): boolean {
-  const normalized = normalizeEmail(email);
-  if (normalized === OPERATIONS_EMAIL_WHITELIST) {
-    return true;
-  }
-  const domain = normalized.split("@")[1];
-  return (
-    !!domain &&
-    (domain.endsWith(".ac.jp") ||
-      domain.endsWith(".waseda.jp") ||
-      domain === "keio.jp" ||
-      domain.endsWith(".keio.jp"))
-  );
-}
-
 export default function LoginPage() {
   const router = useRouter();
+  const [org, setOrg] = useState<string | null>(null);
+  useEffect(() => { setOrg(organizationFromSearch(window.location.search)); }, []);
   const [tab, setTab] = useState<TabType>("student");
   const [acEmail, setAcEmail] = useState("");
   const [companyEmail, setCompanyEmail] = useState("");
@@ -62,8 +49,12 @@ export default function LoginPage() {
       password: trimmedPassword,
     });
     if (error) {
-      console.error("Login Error:", error);
-      return { success: false, error: error.message ?? "ログインに失敗しました。" };
+      const message = error.code === "email_not_confirmed" && tab === "student"
+        ? "大学メールに届いた認証リンクを開いてください。届かない場合は下の「認証メールを再送する」から再送できます。"
+        : error.code === "invalid_credentials"
+          ? "メールアドレスまたはパスワードが正しくありません。"
+          : "ログインできませんでした。時間をおいてもう一度お試しください。";
+      return { success: false, error: message };
     }
     return { success: true };
   };
@@ -83,27 +74,14 @@ export default function LoginPage() {
     try {
       const result = await signIn(acEmail, password);
       if (result.success) {
-        // claim ページから来ていれば、そこへ戻す
-        try {
-          const back = sessionStorage.getItem(CLAIM_RETURN_KEY);
-          if (back) {
-            sessionStorage.removeItem(CLAIM_RETURN_KEY);
-            router.replace(back);
-            return;
-          }
-        } catch {
-          // 参照できなくても通常のフローに落ちるだけ
-        }
-        router.push("/mypage");
+        router.replace(studentDestination(org, true));
         return;
       }
       const msg = result.error ?? "ログインに失敗しました。";
       setErrorMessage(msg);
       toast.error(msg);
-    } catch (err) {
-      console.error("Login Error:", err);
-      const msg =
-        err instanceof Error ? err.message : "予期しないエラーが発生しました。";
+    } catch {
+      const msg = "ログインできませんでした。通信環境をご確認ください。";
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -124,10 +102,8 @@ export default function LoginPage() {
       const msg = result.error ?? "ログインに失敗しました。";
       setErrorMessage(msg);
       toast.error(msg);
-    } catch (err) {
-      console.error("Login Error:", err);
-      const msg =
-        err instanceof Error ? err.message : "予期しないエラーが発生しました。";
+    } catch {
+      const msg = "ログインできませんでした。通信環境をご確認ください。";
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -226,9 +202,17 @@ export default function LoginPage() {
               >
                 {isLoading ? "処理中..." : "ログイン"}
               </Button>
+              <div className="space-y-3 text-center text-sm text-ink">
+                <Link className="block underline" href={studentPath("/login/reset", org)}>
+                  パスワードを忘れた方
+                </Link>
+                <Link className="block underline" href={studentPath("/login/confirm", org)}>
+                  認証メールを再送する
+                </Link>
+              </div>
               <p className="text-center text-sm text-graphite mt-4">
                 アカウントをお持ちでない方
-                <Link href="/signup" className="text-ink font-bold hover:underline ml-1">
+                <Link href={studentPath("/signup", org)} className="text-ink font-bold hover:underline ml-1">
                   はこちら
                 </Link>
               </p>

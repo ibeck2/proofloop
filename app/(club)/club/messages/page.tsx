@@ -7,9 +7,18 @@ import { supabase } from "@/lib/supabase";
 import type { ApplicationWithProfile } from "@/lib/types/application";
 import ChatRoom from "@/components/ChatRoom";
 import { formatRelativeTime } from "@/lib/format";
+import ClubApplicationAccess, { attachApplicantProfiles } from "../ClubApplicationAccess";
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
 
 export default function ClubMessagesPage() {
+  return (
+    <ClubApplicationAccess>
+      <ClubMessagesContent />
+    </ClubApplicationAccess>
+  );
+}
+
+function ClubMessagesContent() {
   const {
     loading: ctxLoading,
     activeOrgId: orgId,
@@ -28,8 +37,9 @@ export default function ClubMessagesPage() {
     if (!orgId) return;
     const { data: appRows, error: appError } = await supabase
       .from("applications")
-      .select("id, user_id, organization_id, status, current_step, applicant_message, created_at, last_message_at, priority, manual_name, manual_university, source")
+      .select("id, user_id, organization_id, status, current_step, applicant_message, created_at, last_message_at, priority, manual_name, manual_university, source, is_chat_only")
       .eq("organization_id", orgId)
+      .not("user_id", "is", null)
       .order("last_message_at", { ascending: false, nullsFirst: false });
 
     if (appError) {
@@ -39,26 +49,7 @@ export default function ClubMessagesPage() {
     }
 
     const appList = (appRows ?? []) as Omit<ApplicationWithProfile, "profiles">[];
-    const userIds = [...new Set(appList.map((a) => a.user_id).filter(Boolean))] as string[];
-
-    if (userIds.length === 0) {
-      setApplications(appList.map((a) => ({ ...a, profiles: null })));
-    } else {
-      const { data: profileRows } = await supabase
-        .from("profiles")
-        .select("id, display_name, university, faculty, enrollment_year, email")
-        .in("id", userIds);
-      const profileMap = new Map<string, NonNullable<ApplicationWithProfile["profiles"]>>();
-      for (const p of profileRows ?? []) {
-        profileMap.set((p as { id: string }).id, p as NonNullable<ApplicationWithProfile["profiles"]>);
-      }
-      setApplications(
-        appList.map((a) => ({
-          ...a,
-          profiles: a.user_id ? profileMap.get(a.user_id) ?? null : null,
-        }))
-      );
-    }
+    setApplications(await attachApplicantProfiles(orgId, appList));
 
     const appIds = appList.map((a) => a.id);
     if (appIds.length > 0) {
@@ -168,9 +159,7 @@ export default function ClubMessagesPage() {
             ) : (
               <ul className="divide-y divide-rule">
                 {applications.map((app) => {
-                  const name = app.user_id && app.profiles
-                    ? app.profiles.display_name?.trim() || "（名前なし）"
-                    : app.manual_name?.trim() || "（名前なし）";
+                  const name = app.is_chat_only ? "問い合わせ" : app.profiles?.display_name?.trim() || "応募者";
                   const sub = app.user_id && app.profiles
                     ? [app.profiles.university, app.profiles.faculty].filter(Boolean).join(" · ") || null
                     : app.manual_university || app.source || null;
@@ -224,9 +213,7 @@ export default function ClubMessagesPage() {
             <div className="flex-1 flex flex-col min-h-0 p-4">
               <div className="mb-2 flex items-center gap-2">
                 <p className="font-medium text-ink">
-                  {selectedApp?.user_id && selectedApp?.profiles
-                    ? selectedApp.profiles.display_name?.trim() || "（名前なし）"
-                    : selectedApp?.manual_name?.trim() || "（名前なし）"}
+                  {selectedApp?.is_chat_only ? "問い合わせ" : selectedApp?.profiles?.display_name?.trim() || "応募者"}
                 </p>
                 {selectedApp?.source && selectedApp.source !== "ProofLoop" && (
                   <span className="text-xs px-2 py-0.5 rounded bg-mist text-graphite">

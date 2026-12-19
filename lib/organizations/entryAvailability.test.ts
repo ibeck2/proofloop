@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { resolveEntryAvailability } from "./entryAvailability";
 
 describe("resolveEntryAvailability", () => {
-  it("returns available for claimed organizations", () => {
-    expect(resolveEntryAvailability("claimed")).toBe("available");
+  it("requires an active recipient and explicit opening", () => {
+    expect(resolveEntryAvailability("claimed")).toBe("checking");
+    expect(resolveEntryAvailability("claimed", false)).toBe("closed");
+    expect(resolveEntryAvailability("claimed", true)).toBe("available");
+    expect(resolveEntryAvailability("frozen", true)).toBe("frozen");
+    expect(resolveEntryAvailability(null, true)).toBe("unclaimed");
   });
 
   it("returns unclaimed for unclaimed organizations", () => {

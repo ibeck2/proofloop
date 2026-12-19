@@ -63,6 +63,7 @@ export default async function UniversityDirectoryPage({ params }: Props) {
   const rows = await getDirectory(university);
   if (!rows.length) notFound();
   const groups = groupUniversityOrganizations(rows);
+  const school = university === "早稲田大学" ? "waseda" : university === "慶應義塾大学" ? "keio" : "other";
 
   return (
     <>
@@ -88,6 +89,9 @@ export default async function UniversityDirectoryPage({ params }: Props) {
           >
             <Search size={16} aria-hidden="true" />
             この大学内で絞り込む
+          </Link>
+          <Link href={`/freshers?school=${school}`} className="text-ink font-bold underline underline-offset-4">
+            {school === "other" ? "新入生向けの入学準備リスト" : `${university}の入学準備リスト`}
           </Link>
           <Link href="/guide/circle" className="text-ink underline underline-offset-4">
             サークルの選び方

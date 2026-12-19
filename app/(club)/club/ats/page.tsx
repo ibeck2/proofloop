@@ -21,7 +21,9 @@ import type { ApplicationWithProfile } from "@/lib/types/application";
 import { buildDragCardStyle } from "@/lib/tasks/dragCardStyle";
 import ChatRoom from "@/components/ChatRoom";
 import { Input, Button } from "@/components/ui";
+import ClubApplicationAccess, { attachApplicantProfiles } from "../ClubApplicationAccess";
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
+import ClubIntakeControl from "../ClubIntakeControl";
 
 const SOURCE_OPTIONS = [
   { value: "LINE", label: "LINE" },
@@ -123,6 +125,14 @@ function laneIdToPayload(laneId: string): { status: string; current_step: string
 }
 
 export default function ClubAtsPage() {
+  return (
+    <ClubApplicationAccess>
+      <ClubAtsContent />
+    </ClubApplicationAccess>
+  );
+}
+
+function ClubAtsContent() {
   const {
     loading: ctxLoading,
     activeOrgId: orgId,
@@ -190,29 +200,7 @@ export default function ClubAtsPage() {
     }
 
     const appList = (appRows ?? []) as Omit<ApplicationWithProfile, "profiles">[];
-    const userIds = [...new Set(appList.map((a) => a.user_id).filter(Boolean))] as string[];
-
-    if (userIds.length === 0) {
-      setApplications(appList.map((a) => ({ ...a, profiles: null })));
-      return;
-    }
-
-    const { data: profileRows } = await supabase
-      .from("profiles")
-      .select("id, display_name, university, faculty, enrollment_year, email")
-      .in("id", userIds);
-
-    const profileMap = new Map<string, NonNullable<ApplicationWithProfile["profiles"]>>();
-    for (const p of profileRows ?? []) {
-      profileMap.set((p as { id: string }).id, p as NonNullable<ApplicationWithProfile["profiles"]>);
-    }
-
-    setApplications(
-      appList.map((a) => ({
-        ...a,
-        profiles: a.user_id ? profileMap.get(a.user_id) ?? null : null,
-      }))
-    );
+    setApplications(await attachApplicantProfiles(orgId, appList));
 
     const appIds = appList.map((a) => a.id);
     if (appIds.length > 0) {
@@ -462,7 +450,7 @@ export default function ClubAtsPage() {
             <p className="text-graphite text-sm mt-1">{orgName} の応募者を管理します</p>
           )}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Link
             href={withOrgQuery("/club/messages")}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-rule text-graphite hover:bg-mist font-medium text-sm transition-colors"
@@ -480,6 +468,8 @@ export default function ClubAtsPage() {
           </button>
         </div>
       </div>
+
+      <ClubIntakeControl />
 
       {/* ファネル分析ダッシュボード */}
       <div className="mb-6 rounded-xl border border-rule bg-paper p-5 shadow-sm">
@@ -671,7 +661,7 @@ export default function ClubAtsPage() {
                           const isProofLoop = !!app.user_id;
                           const displayName = isProofLoop && app.profiles
                             ? app.profiles.display_name || "（名前未設定）"
-                            : (app.manual_name || "（名前未設定）");
+                            : isProofLoop ? "プロフィール未共有" : (app.manual_name || "（名前未設定）");
                           const displaySub = isProofLoop && app.profiles
                             ? [app.profiles.university, app.profiles.faculty].filter(Boolean).join(" · ") || "—"
                             : (app.manual_university || "—");
@@ -816,12 +806,12 @@ export default function ClubAtsPage() {
                 {detailApp.user_id && detailApp.profiles ? (
                   <dl className="rounded-lg border border-rule bg-mist divide-y divide-rule">
                     <div className="px-4 py-2 flex justify-between gap-4">
-                      <dt className="text-graphite/70 text-sm">氏名</dt>
+                      <dt className="text-graphite/70 text-sm">表示名</dt>
                       <dd className="text-ink text-sm font-medium">{detailApp.profiles.display_name ?? "—"}</dd>
                     </div>
                     <div className="px-4 py-2 flex justify-between gap-4">
-                      <dt className="text-graphite/70 text-sm">メール</dt>
-                      <dd className="text-graphite text-sm">{detailApp.profiles.email ?? "—"}</dd>
+                      <dt className="shrink-0 text-graphite/70 text-sm">大学メール</dt>
+                      <dd className="break-all text-graphite text-sm">{detailApp.profiles.email ?? "—"}</dd>
                     </div>
                     <div className="px-4 py-2 flex justify-between gap-4">
                       <dt className="text-graphite/70 text-sm">大学名</dt>
@@ -840,6 +830,10 @@ export default function ClubAtsPage() {
                       <dd className="text-graphite text-sm">{formatAppDate(detailApp.created_at)}</dd>
                     </div>
                   </dl>
+                ) : detailApp.user_id ? (
+                  <p className="rounded-lg border border-rule bg-mist p-4 text-sm text-graphite">
+                    この応募のプロフィールは表示できません。
+                  </p>
                 ) : (
                   <dl className="rounded-lg border border-rule bg-mist divide-y divide-rule">
                     <div className="px-4 py-2 flex justify-between gap-4">
