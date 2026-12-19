@@ -32,7 +32,7 @@ function PageViewTracker() {
     if (typeof w.gtag !== "function") return;
 
     const redactedPath = redactTokenPath(pathname);
-    const query = searchParams.toString();
+    const query = pathname?.startsWith("/freshers") ? "" : searchParams.toString();
     const path = redactedPath + (query ? `?${query}` : "");
     // window.location.href をそのまま送ると page_path を丸めても
     // フルURL側に生トークンが残る。origin + 丸めたpath から組み立て直す。
@@ -57,7 +57,8 @@ function PageViewTracker() {
 }
 
 export default function GoogleAnalytics() {
-  if (!GA_ID) return null;
+  const pathname = usePathname();
+  if (!GA_ID || pathname?.startsWith("/freshers/verify")) return null;
 
   return (
     <>

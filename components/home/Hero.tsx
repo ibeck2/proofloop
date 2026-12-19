@@ -20,6 +20,10 @@ export default function Hero({
   return (
     <section className="flex flex-col gap-8 md:gap-10">
       <div className="flex flex-col gap-5 md:gap-6">
+        <Link href="/freshers" className="block rounded-xl bg-emerald-50 px-4 py-3 text-sm leading-relaxed text-emerald-900 hover:bg-emerald-100">
+          <strong className="block">2027年春に入学する方へ</strong>
+          合格後にすることを大学別に確認する →
+        </Link>
         <h1 className="font-mincho font-bold text-ink text-[1.75rem] leading-[1.45] md:text-[2.75rem] md:leading-[1.4] tracking-tight">
           全ての大学生・サークル・学生団体の
           <br />

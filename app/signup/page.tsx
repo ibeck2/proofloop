@@ -313,6 +313,10 @@ export default function SignupPage() {
 
           {tab === "student" && (
             <form className="space-y-6" onSubmit={handleStudentSubmit}>
+              <Link href="/freshers" className="block rounded-xl bg-emerald-50 px-4 py-3 text-sm leading-relaxed text-emerald-900 hover:bg-emerald-100">
+                <strong className="block">まだ大学メールがない方へ</strong>
+                普段のメールで入学準備リストを受け取る →
+              </Link>
               <div>
                 <label htmlFor="university-email" className="block text-ink font-bold text-sm mb-2">
                   大学のメールアドレス（認証用）

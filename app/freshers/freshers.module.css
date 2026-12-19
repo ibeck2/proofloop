@@ -1,0 +1,632 @@
+.wrap {
+  --ink: #102f44;
+  --mute: #465f6d;
+  --blue: #076556;
+  --line: #d6e1df;
+  --mint: #e6f5ef;
+  color-scheme: light;
+  color: var(--ink);
+  background: #f5f7f5;
+  font:
+    15px/1.8 "Noto Sans JP",
+    "Hiragino Kaku Gothic ProN",
+    "Yu Gothic",
+    sans-serif;
+  min-height: 80vh;
+  padding-bottom: 52px;
+  overflow-wrap: anywhere;
+}
+.wrap * {
+  box-sizing: border-box;
+}
+.wrap :is(h1, h2, h3, p, ol, dl, dd, li) {
+  padding: 0;
+  margin: 0;
+}
+.wrap h1 {
+  font-size: clamp(24px, 4vw, 45px);
+  letter-spacing: -0.04em;
+  line-height: 1.4;
+  font-weight: 800;
+}
+.wrap h2 {
+  font-size: 21px;
+  line-height: 1.55;
+  letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 750;
+}
+.wrap h3 {
+  font-size: 17px;
+  margin-top: 20px;
+}
+.wrap a,
+.textBtn {
+  color: var(--blue);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.wrap a:hover,
+.wrap button:hover {
+  filter: brightness(0.86);
+}
+.wrap :is(input, button) {
+  font: inherit;
+  color: inherit;
+}
+.wrap input[type="checkbox"] {
+  accent-color: var(--blue);
+  cursor: pointer;
+  flex-shrink: 0;
+  width: 21px;
+  height: 21px;
+  margin: 2px 0;
+}
+.wrap button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.wrap :focus-visible {
+  outline: 3px solid #e99d39;
+  outline-offset: 4px;
+}
+.wrap p,
+.wrap small {
+  color: var(--mute);
+  margin-top: 8px;
+}
+.wrap small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.wrap a,
+.wrap button {
+  touch-action: manipulation;
+}
+.wrap [id] {
+  scroll-margin-top: 86px;
+}
+.preview {
+  background: #17394e;
+  color: white;
+  text-align: center;
+  font-size: 13px;
+  padding: 9px 18px;
+}
+.page {
+  max-width: 1170px;
+  margin: auto;
+  padding: 32px 30px;
+}
+.row,
+.intro,
+.picker,
+.picker > div > div,
+.calc label,
+.compare dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.head {
+  padding: 0 0 26px;
+}
+.brand {
+  letter-spacing: -0.06em;
+  font:
+    800 23px/1.25 Arial,
+    sans-serif;
+  display: flex;
+  align-items: center;
+  gap: 17px;
+}
+.brand span {
+  border-left: 1px solid #b4c8c7;
+  letter-spacing: 0.08em;
+  color: var(--blue);
+  font-weight: 700;
+  font-size: 14px;
+  padding-left: 16px;
+}
+.wrap .print,
+.picker strong,
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 700;
+}
+.intro {
+  margin: 22px 0 24px;
+}
+.intro p {
+  font-size: 16px;
+  max-width: 680px;
+}
+.cap {
+  color: #14836c;
+  flex-shrink: 0;
+  transform: rotate(-12deg);
+  margin-right: 40px;
+}
+.picker {
+  align-items: stretch;
+  gap: 40px;
+}
+.picker > div {
+  flex: 1;
+  min-width: 0;
+}
+.picker > div > div {
+  gap: 7px;
+  margin-top: 9px;
+}
+.picker button,
+.wrap .cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 4px;
+  font-size: 14px;
+  flex: 1;
+  min-height: 46px;
+  border: 1px solid #c8d7d5;
+  background: white;
+  border-radius: 9px;
+  font-weight: 700;
+}
+.picker button[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+  border-color: var(--ink);
+}
+.head nav {
+  display: none;
+}
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(340px, 1fr);
+  gap: 24px;
+}
+.list,
+.compare,
+.signup,
+.verify {
+  background: white;
+  border-radius: 18px;
+  padding: 30px;
+  border: 1px solid var(--line);
+}
+.list .row b {
+  color: var(--blue);
+  font: 700 18px Arial;
+  white-space: nowrap;
+}
+.list progress {
+  display: block;
+  margin-top: 16px;
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  accent-color: var(--blue);
+  border: none;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #e5eeeb;
+}
+.list progress::-webkit-progress-bar {
+  background: #e5eeeb;
+}
+.list progress::-webkit-progress-value {
+  background: #19876e;
+}
+.list ol {
+  list-style: none;
+}
+.list li {
+  padding: 22px 0;
+  border-bottom: 1px solid var(--line);
+}
+.eyebrow {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+.task,
+.accept {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  cursor: pointer;
+  font-weight: 700;
+  line-height: 1.6;
+  font-size: 17px;
+  margin-top: 6px;
+}
+.task input:checked + span {
+  color: #527263;
+  text-decoration: line-through;
+}
+.list li p {
+  margin-left: 32px;
+  font-size: 14px;
+}
+.list li a {
+  margin: 9px 0 0 32px;
+  font-size: 13px;
+}
+.list .row:last-child {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.wrap .textBtn {
+  color: var(--blue);
+  font-size: 13px;
+  margin-top: 8px;
+}
+.signup {
+  background: #e7f4ee;
+  border-color: #c8e2d6;
+  position: sticky;
+  top: 72px;
+}
+.signup h2 {
+  margin-top: 12px;
+  display: block;
+  font-size: 22px;
+}
+.signup p,
+.compare p {
+  font-size: 14px;
+}
+.signup .chosen {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--blue);
+}
+.signup form {
+  margin-top: 18px;
+  border-top: 1px solid #c7dcd3;
+  padding: 16px 0 4px;
+  font-size: 14px;
+  font-weight: bold;
+}
+.signup input[type="email"],
+.calc input {
+  background: white;
+  border: 1px solid #96b8b1;
+  border-radius: 7px;
+  font-size: 16px;
+  margin: 6px 0 0;
+  padding: 10px;
+  width: 100%;
+  font-weight: 400;
+  min-width: 0;
+}
+.signup input[type="email"]::placeholder,
+.calc input::placeholder {
+  color: #687e81;
+}
+.wrap .accept {
+  font-size: 12px;
+  line-height: 1.85;
+  font-weight: 400;
+  margin-top: 16px;
+}
+.accept a {
+  display: inline;
+  font-size: inherit;
+}
+.wrap .cta {
+  display: flex;
+  background: var(--blue);
+  color: white;
+  width: 100%;
+  font-size: 16px;
+  border: 0;
+  text-decoration: none;
+  min-height: 52px;
+  gap: 9px;
+  margin: 18px 0 10px;
+}
+.wrap button:disabled {
+  opacity: 0.6;
+}
+.wrap [role="alert"] {
+  color: #952c1d;
+  font-weight: 600;
+}
+.signup > a,
+.verify > a {
+  margin-top: 17px;
+}
+.notice,
+.example {
+  background: white;
+  border: 1px solid #c7dcd3;
+  border-radius: 10px;
+  padding: 16px;
+  margin: 16px 0;
+}
+.compare {
+  margin-top: 20px;
+}
+.compare a {
+  margin-top: 8px;
+}
+.example {
+  background: #f2f7f4;
+  font-size: 14px;
+}
+.compare dl {
+  margin-top: 10px;
+}
+.compare dl div {
+  border-bottom: 1px solid var(--line);
+  padding: 5px 0;
+}
+.compare dd {
+  font-weight: bold;
+  white-space: nowrap;
+}
+.calc {
+  display: grid;
+  gap: 7px 12px;
+  grid-template-columns: auto repeat(2, minmax(0, 1fr));
+  align-items: center;
+  margin: 16px 0;
+  font-size: 14px;
+}
+.calc input {
+  margin: 0;
+  text-align: right;
+}
+.compare output {
+  display: block;
+  padding: 14px 16px;
+  background: #e7f4ee;
+  color: var(--blue);
+  font-size: 15px;
+  font-weight: bold;
+  border-radius: 9px;
+}
+
+.wrap .foot {
+  margin-top: 26px;
+  font-size: 12px;
+}
+.verify {
+  max-width: 525px;
+  margin: 0 auto;
+  padding: 35px;
+  position: relative;
+  top: 35px;
+}
+.verify h2 {
+  margin-top: 24px;
+}
+@media (max-height: 820px) {
+  .signup {
+    position: static;
+  }
+}
+@media (max-width: 950px) {
+  .picker {
+    gap: 18px;
+  }
+  .picker button {
+    font-size: 13px;
+  }
+  .list,
+  .compare,
+  .signup {
+    padding: 22px;
+  }
+  .grid {
+    gap: 16px;
+    grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr);
+  }
+  .page {
+    padding: 24px 18px;
+  }
+  .cap {
+    margin: 0;
+  }
+  .wrap h2 {
+    font-size: 18px;
+  }
+}
+@media (max-width: 800px) {
+  .grid,
+  .picker {
+    display: block;
+  }
+  .cap,
+  .picker button svg {
+    display: none;
+  }
+  .page {
+    max-width: 650px;
+    padding: 20px 14px;
+  }
+  .brand {
+    font-size: 19px;
+    gap: 9px;
+  }
+  .brand span {
+    padding-left: 9px;
+    font-size: 11px;
+  }
+  .wrap .print {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .intro {
+    margin: 18px 0;
+  }
+  .intro p {
+    font-size: 14px;
+  }
+  .picker > div + div {
+    margin-top: 14px;
+  }
+  .picker > div > div {
+    margin-top: 5px;
+    gap: 5px;
+  }
+  .picker button {
+    font-size: clamp(11px, 3.3vw, 14px);
+    padding: 9px 1px;
+    min-height: 43px;
+  }
+  .head nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 16px;
+    gap: 5px;
+  }
+  .head nav a {
+    font-size: clamp(11px, 3.2vw, 14px);
+  }
+  .head nav a:last-child {
+    color: white;
+    background: var(--blue);
+    padding: 8px 9px;
+    border-radius: 8px;
+    text-decoration: none;
+  }
+  .head {
+    padding-bottom: 17px;
+  }
+  .list,
+  .compare,
+  .signup {
+    padding: 19px 16px;
+    border-radius: 14px;
+  }
+  .list h2 {
+    font-size: clamp(14px, 4.55vw, 19px);
+    gap: 6px;
+  }
+  .list .row b {
+    font-size: 15px;
+  }
+  .task {
+    font-size: 16px;
+  }
+  .signup {
+    margin-top: 20px;
+    position: static;
+  }
+  .signup h2 {
+    font-size: 21px;
+  }
+  .calc {
+    gap: 6px;
+    font-size: 12px;
+  }
+  .calc label {
+    gap: 3px;
+  }
+  .calc input {
+    padding: 6px;
+  }
+  .verify {
+    margin: auto 12px;
+    padding: 24px 17px;
+  }
+  .compare dl {
+    font-size: 12px;
+  }
+}
+@media print {
+  .wrap {
+    background: white;
+    padding: 0;
+    min-height: auto;
+    font-size: 10pt;
+  }
+  .page {
+    padding: 0;
+  }
+  .wrap
+    :is(.print, .signup, .head nav, .textBtn, .cap, .preview, .picker button[aria-pressed="false"]) {
+    display: none;
+  }
+  .grid {
+    display: block;
+  }
+  .picker {
+    display: flex;
+  }
+  .list,
+  .compare {
+    padding: 6px 14px;
+  }
+  .list li {
+    padding: 7px 0;
+    break-inside: avoid;
+  }
+  .compare {
+    break-inside: avoid;
+  }
+  .wrap h1 {
+    font-size: 19pt;
+  }
+  .intro {
+    margin: 5px 0;
+  }
+  .wrap p,
+  .wrap a,
+  .wrap small,
+  .list li p {
+    font-size: 9pt;
+  }
+  .wrap .task,
+  .wrap h2 {
+    font-size: 11pt;
+  }
+  .wrap .head {
+    padding: 0;
+  }
+}
+.calendar {
+  margin: 15px 0 6px;
+  border-top: 1px solid var(--line);
+  font-weight: 400;
+}
+.calendar label {
+  display: block;
+  color: var(--mute);
+  font-size: 13px;
+  margin-top: 10px;
+}
+.calendar select,
+.calendar input {
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  padding: 8px 4px;
+  background: white;
+  border-radius: 6px;
+  border: 1px solid #96b8b1;
+  display: block;
+  color: var(--ink);
+}
+.calendar a {
+  margin: 10px 0;
+}
