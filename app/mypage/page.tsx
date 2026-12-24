@@ -1,297 +1,155 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  LayoutDashboard,
-  Pencil,
-  ClipboardList,
-  Bookmark,
-  Mail,
-  ChevronRight,
-} from "lucide-react";
+import { ArrowRight, Bell, Bookmark, CalendarDays, ChevronRight, ClipboardList, FileCheck2, FileText, Flag, KeyRound, LayoutDashboard, LogOut, Mail, Pencil, RefreshCw, Search, ShieldCheck, Star, Users, Briefcase, type LucideIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import {
-  fetchMyOrganizationMemberships,
-  type OrganizationMembership,
-} from "@/lib/organizationMembers";
+import { getHome, type Home } from "@/lib/mypage/home";
 
-type UserRow = {
-  id: string;
-  name: string | null;
-  email: string | null;
-  role: string | null;
-};
+const menu: [string,string,LucideIcon][] = [
+  ["requests","団体管理者の申請",FileCheck2],["claims","団体ページの引き取り",ShieldCheck],
+  ["disputes","異議申立て",Flag],["reviews","レビュー管理",Star],
+  ["articles","記事管理",FileText],["jobs","求人管理",Briefcase],
+];
+type Screen = { kind:"loading"|"out"|"error" } | { kind:"active"; id:string; email:string; fallback:string; home:Home };
+const panel="bg-paper border border-rule/70 rounded-xl overflow-hidden";
+const action="inline-flex items-center justify-center gap-2 text-sm font-bold text-ink border border-rule bg-paper hover:bg-mist px-3 py-2.5 rounded-lg";
+const hint="text-sm text-graphite/75 leading-relaxed";
+const nameOf=(x:unknown)=>typeof x==="string"?x.trim():"";
 
-type SummaryCounts = {
-  applications: number;
-  saved: number;
-  unreadMessages: number;
-};
+function MenuRow({href,icon:Icon,label,detail,count}:{href:string;icon:LucideIcon;label:string;detail?:string;count?:number|null}){
+  return <Link href={href} className="flex items-center px-4 py-3.5 gap-3 hover:bg-mist/80 group">
+    <Icon size={18} className="shrink-0 text-ink" aria-hidden/>
+    <span className="flex-1 min-w-0"><span className="block font-bold text-sm text-ink break-words">{label}</span>
+      {detail&&<span className="mt-1 block text-xs text-graphite/70 break-words">{detail}</span>}</span>
+    {count!==undefined&&<span className="text-sm font-numeric tabular-nums font-bold text-ink">{count===null?"—":count+"件"}</span>}
+    <ChevronRight size={15} aria-hidden className="text-graphite/60 shrink-0"/>
+  </Link>;
+}
 
-export default function MypageDashboardPage() {
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authChecked, setAuthChecked] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [userName, setUserName] = useState<string | null>(null);
-  const [profileDisplayName, setProfileDisplayName] = useState("");
-  const [userEmail, setUserEmail] = useState<string>("");
-  const [managedMemberships, setManagedMemberships] = useState<OrganizationMembership[]>([]);
-  const [summary, setSummary] = useState<SummaryCounts>({ applications: 0, saved: 0, unreadMessages: 0 });
-  const [summaryLoading, setSummaryLoading] = useState(false);
+function Management() {
+  return <section className={panel} aria-labelledby="admin-home">
+    <div className="flex flex-wrap gap-3 items-center justify-between px-5 py-4 bg-ink text-paper">
+      <h2 className="flex items-center gap-2 text-base font-bold" id="admin-home"><ShieldCheck size={20} aria-hidden/>ProofLoop 運営</h2>
+      <a href="/admin" className="rounded-md bg-paper text-ink font-bold text-sm px-3 py-2.5 flex gap-2 items-center hover:opacity-90">管理画面を開く <ArrowRight size={17} aria-hidden/></a>
+    </div>
+    <div className="grid sm:grid-cols-2 xl:grid-cols-3 divide-y divide-rule/60">
+      {menu.map(([path,title,Icon])=><a key={path} href={"/admin/"+path} className="flex items-center gap-3 text-sm font-medium text-ink hover:bg-mist py-3.5 px-5">
+        <Icon size={17} aria-hidden/><span className="flex-1">{title}</span><ChevronRight size={14} aria-hidden className="opacity-60"/>
+      </a>)}
+    </div>
+  </section>;
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
-      if (cancelled) return;
-      if (authError || !authUser) {
-        setAuthChecked(true);
-        setIsLoading(false);
-        return;
-      }
-      setUserId(authUser.id);
-      setAuthChecked(true);
-
-      const authEmail =
-        authUser.email?.trim() ||
-        (typeof authUser.new_email === "string" ? authUser.new_email.trim() : "") ||
-        "";
-      setUserEmail(authEmail);
-
-      const metaName =
-        (authUser.user_metadata?.full_name as string | undefined)?.trim() ||
-        (authUser.user_metadata?.name as string | undefined)?.trim() ||
-        "";
-
+export default function HomePage(){
+  const [screen,setScreen]=useState<Screen>({kind:"loading"});
+  const [reload,refresh]=useState(0);
+  const [busy,setBusy]=useState(false);
+  const [logoutError,setLogoutError]=useState(false);
+  useEffect(()=>{
+    let closed=false, revision=0;
+    let timer:ReturnType<typeof setTimeout>;
+    let current="";
+    async function load(){
+      const ticket=++revision;
+      setBusy(true);
       try {
-        const { data: userRows, error: userError } = await supabase
-          .from("users")
-          .select("id, name, email, role")
-          .eq("id", authUser.id)
-          .limit(1);
-        if (cancelled) return;
-        if (!userError && userRows?.length) {
-          const row = userRows[0] as UserRow;
-          setUserName(row.name?.trim() || metaName || null);
-        } else {
-          setUserName(metaName || null);
+        const {data:{user},error}=await supabase.auth.getUser();
+        if(closed||ticket!==revision)return;
+        if(!user||error){
+          current="";
+          setScreen({kind:error&&error.name!=="AuthSessionMissingError"?"error":"out"});
+          return;
         }
-      } catch {
-        if (!cancelled) setUserName(metaName || null);
-      }
-
-      const { data: profileRow } = await supabase
-        .from("profiles")
-        .select("display_name")
-        .eq("id", authUser.id)
-        .maybeSingle();
-      if (cancelled) return;
-      setProfileDisplayName((profileRow as { display_name?: string | null } | null)?.display_name ?? "");
-
-      setIsLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const loadManagedMemberships = useCallback(async () => {
-    if (!userId) {
-      setManagedMemberships([]);
-      return;
+        current=user.id;
+        setScreen(prev=>prev.kind==="active"&&prev.id===user.id?prev:{kind:"loading"});
+        const home=await getHome(supabase,user.id);
+        if(closed||ticket!==revision)return;
+        setScreen({kind:"active",home,id:user.id,email:user.email??"",fallback:nameOf(user.user_metadata?.full_name)||nameOf(user.user_metadata?.name)||user.email?.split("@")[0]||"会員"});
+      }catch{if(!closed&&ticket===revision)setScreen({kind:"error"});}
+      finally{if(!closed&&ticket===revision)setBusy(false);}
     }
-    const { data, error } = await fetchMyOrganizationMemberships(supabase, userId);
-    if (error) {
-      console.warn("mypage: organization memberships:", error.message);
-    }
-    setManagedMemberships(data);
-  }, [userId]);
-
-  useEffect(() => {
-    void loadManagedMemberships();
-  }, [loadManagedMemberships]);
-
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible" && userId) {
-        void loadManagedMemberships();
+    const schedule=()=>{
+      if(document.visibilityState==="hidden")return;
+      clearTimeout(timer);timer=setTimeout(()=>{if(!closed)void load();},120);
+    };
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+      if(event==="SIGNED_OUT"){
+        revision++;current="";clearTimeout(timer);setScreen({kind:"out"});setBusy(false);
+      }else if(event==="SIGNED_IN"&&session?.user.id!==current){
+        revision++;setScreen({kind:"loading"});schedule();
       }
-    };
-    const onFocus = () => {
-      if (userId) void loadManagedMemberships();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onFocus);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [userId, loadManagedMemberships]);
-
-  useEffect(() => {
-    if (!userId) {
-      setSummary({ applications: 0, saved: 0, unreadMessages: 0 });
-      return;
-    }
-    let cancelled = false;
-    setSummaryLoading(true);
-    (async () => {
-      const [
-        { count: applicationsCount, error: applicationsError },
-        { count: savedOrgsCount, error: savedOrgsError },
-        { count: savedEventsCount, error: savedEventsError },
-        { data: appIdRows, error: appIdsError },
-      ] = await Promise.all([
-        supabase
-          .from("applications")
-          .select("id", { count: "exact", head: true })
-          .eq("user_id", userId)
-          .neq("is_chat_only", true),
-        supabase
-          .from("saved_organizations")
-          .select("organization_id", { count: "exact", head: true })
-          .eq("user_id", userId),
-        supabase
-          .from("saved_events")
-          .select("event_id", { count: "exact", head: true })
-          .eq("user_id", userId),
-        // 未読メッセージ数の対象IDは /mypage/messages が表示する対象と揃える必要があるため、
-        // 「応募中の団体数」カードとは異なり is_chat_only を絞り込まない（messages/page.tsx は
-        // is_chat_only の有無を問わず全application を対象に未読バッジを出しているため、ここで
-        // 絞り込むとチャットのみのスレッドの未読がダッシュボードにだけ反映されなくなる）。
-        supabase.from("applications").select("id").eq("user_id", userId),
-      ]);
-      if (cancelled) return;
-
-      if (applicationsError) console.warn("mypage summary: applications count:", applicationsError.message);
-      if (savedOrgsError) console.warn("mypage summary: saved_organizations count:", savedOrgsError.message);
-      if (savedEventsError) console.warn("mypage summary: saved_events count:", savedEventsError.message);
-      if (appIdsError) console.warn("mypage summary: applications id list:", appIdsError.message);
-
-      const appIds = (appIdRows ?? []).map((r: { id: string }) => r.id);
-      let unreadMessages = 0;
-      if (appIds.length > 0) {
-        const { count: unreadCount, error: unreadError } = await supabase
-          .from("application_messages")
-          .select("id", { count: "exact", head: true })
-          .in("application_id", appIds)
-          .eq("is_from_club", true)
-          .is("read_at", null);
-        if (unreadError) console.warn("mypage summary: unread messages count:", unreadError.message);
-        unreadMessages = unreadCount ?? 0;
-      }
-      if (cancelled) return;
-
-      setSummary({
-        applications: applicationsCount ?? 0,
-        saved: (savedOrgsCount ?? 0) + (savedEventsCount ?? 0),
-        unreadMessages,
-      });
-      setSummaryLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
-
-  const displayNameLabel = useMemo(() => {
-    const fromUsers = userName?.trim() ?? "";
-    const fromProfile = profileDisplayName.trim();
-    const fromEmail = userEmail.includes("@") ? userEmail.split("@")[0].trim() : userEmail.trim();
-    return fromUsers || fromProfile || fromEmail || "ゲスト";
-  }, [userName, profileDisplayName, userEmail]);
-
-  if (isLoading) {
-    return (
-      <main className="max-w-7xl mx-auto px-4 py-8 md:py-12">
-        <p className="text-graphite/70 text-sm">読み込み中...</p>
-      </main>
-    );
+    });
+    void load();
+    window.addEventListener("focus",schedule);
+    window.addEventListener("proofloop:profile-saved",schedule);
+    document.addEventListener("visibilitychange",schedule);
+    return ()=>{closed=true;clearTimeout(timer);subscription.unsubscribe();window.removeEventListener("focus",schedule);window.removeEventListener("proofloop:profile-saved",schedule);document.removeEventListener("visibilitychange",schedule);};
+  },[reload]);
+  const retry=()=>refresh(n=>n+1);
+  if(screen.kind!=="active")return <main className="max-w-lg mx-auto px-5 py-12"><div className={panel+" p-6 space-y-4"}>
+    <h1 className="text-xl font-bold text-ink">マイページ</h1>
+    {screen.kind==="loading"?<p role="status">読み込み中…</p>:screen.kind==="error"?<><p role="alert">ログイン状態を確認できませんでした。</p><button onClick={retry} className={action}>再読み込み</button></>:<>
+    <p className={hint}>ログインすると、応募状況や所属団体、保存した情報を確認できます。</p>
+    <div className="flex gap-2 flex-wrap"><Link href="/login" className={action}>ログイン</Link><Link href="/signup" className={action}>新規登録</Link></div>
+    <Link href="/account/password" className="block font-bold text-sm text-ink underline">パスワードを設定・再設定する</Link></>}
+  </div></main>;
+  const {profile,account,clubs,activity,saved,events,pending,incomplete}=screen.home;
+  const display=profile?.name||nameOf(account)||screen.fallback;
+  const hasClubs=!!clubs?.length;
+  const savedCount=saved!==null&&events?saved+events.count:null;
+  async function logout(){
+    setLogoutError(false);
+    try{const result=await supabase.auth.signOut({scope:"local"});if(result.error)throw result.error;setScreen({kind:"out"});}
+    catch{setLogoutError(true);}
   }
-
-  if (authChecked && !userId) {
-    return (
-      <main className="max-w-7xl mx-auto px-4 py-8 md:py-12">
-        <div className="min-h-[60vh] flex items-center justify-center">
-          <div className="w-full max-w-md bg-paper border border-rule rounded-xl shadow-sm p-8 text-center">
-            <h2 className="text-ink text-lg font-bold font-mincho mb-3">ログインが必要です</h2>
-            <p className="text-graphite text-sm leading-relaxed">
-              あなたはまだログインしていません。マイページを利用するにはログインまたは新規登録を行ってください。
-            </p>
-            <div className="mt-6 flex flex-col gap-3">
-              <Link href="/signup" className="inline-flex items-center justify-center w-full bg-ink text-paper px-5 py-2.5 font-bold text-sm hover:bg-ink/90 transition-colors">
-                新規登録はこちら
-              </Link>
-              <Link href="/login" className="inline-flex items-center justify-center w-full border border-rule px-5 py-2.5 font-bold text-sm hover:bg-mist transition-colors">
-                ログイン
-              </Link>
-            </div>
-          </div>
+  return <main className="max-w-[1160px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5 pb-5">
+    <div className="flex justify-between items-center gap-2"><h1 className="text-ink text-2xl font-bold">マイページ</h1>
+      <button className="text-graphite/80 font-medium text-xs flex items-center gap-2 px-2 py-2 hover:text-ink" onClick={retry} disabled={busy}><RefreshCw aria-hidden size={15} className={busy?"animate-spin":""}/>{busy?"更新中":"更新"}</button>
+    </div>
+    <section aria-label="アカウント" className={panel+" flex items-center justify-between gap-4 flex-wrap px-4 sm:px-5 py-4"}>
+      <div className="flex items-center gap-3 min-w-0">
+        <span className="grid place-items-center bg-mist rounded-full text-ink font-bold w-11 h-11 text-lg shrink-0" aria-hidden>{Array.from(String(display))[0]}</span>
+        <div className="min-w-0">
+          <div className="flex gap-x-2 gap-y-1 items-center flex-wrap"><h2 className="text-ink font-bold text-lg break-all">{display}</h2>{profile?.admin&&<span className="bg-ink/10 text-ink rounded px-2 py-1 text-xs font-bold">運営管理者</span>}</div>
+          <p className="text-graphite/75 break-all text-xs mt-1">{[profile?.university,screen.email].filter(Boolean).join("　")}</p>
         </div>
-      </main>
-    );
-  }
-
-  const summaryCards: Array<{ href: string; label: string; count: number; Icon: typeof ClipboardList }> = [
-    { href: "/mypage/applications", label: "応募中の団体", count: summary.applications, Icon: ClipboardList },
-    { href: "/mypage/saved", label: "保存した情報", count: summary.saved, Icon: Bookmark },
-    { href: "/mypage/messages", label: "未読メッセージ", count: summary.unreadMessages, Icon: Mail },
-  ];
-
-  return (
-    <main className="max-w-7xl mx-auto px-4 py-8 md:py-12">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
-        <h1 className="text-ink text-2xl font-bold font-mincho">マイページ</h1>
-        {managedMemberships.length > 0 ? (
-          <div className="flex flex-col gap-2 items-stretch sm:items-end shrink-0">
-            {managedMemberships.map((m) => (
-              <Link
-                key={m.membershipId}
-                href={`/club/dashboard?orgId=${encodeURIComponent(m.organizationId)}`}
-                className="inline-flex items-center justify-center gap-2 bg-ink text-paper px-5 py-2.5 font-bold text-sm hover:bg-ink/90 transition-colors rounded-none border-0"
-              >
-                <LayoutDashboard className="w-[18px] h-[18px]" aria-hidden="true" />
-                {m.organization?.name?.trim() || "団体"}の管理ダッシュボードへ
-              </Link>
-            ))}
+      </div>
+      <div className="flex gap-2 flex-wrap"><Link className={action} href="/mypage/profile"><Pencil size={15} aria-hidden/>プロフィール編集</Link>
+        <Link className={action} href="/account/password"><KeyRound size={16} aria-hidden/>パスワード設定</Link></div>
+    </section>
+    {incomplete&&<p role="alert" className="bg-paper border-l-4 border-seal py-3 px-4 text-sm">一部の情報を取得できませんでした。<button className="font-bold underline ml-2" onClick={retry}>再読み込み</button></p>}
+    {profile?.admin&&<Management/>}
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] items-start">
+      <div className="min-w-0 space-y-5">
+        <section className={panel}>
+          <h2 className="font-bold text-ink px-4 pt-4 pb-3 border-b border-rule/60">所属団体</h2>
+          {clubs===null?<p className={hint+" p-4"}>所属情報を確認できません。</p>:hasClubs?
+            <div className="divide-y divide-rule/60">{clubs.map(m=><MenuRow key={m.membershipId} icon={LayoutDashboard} label={m.organization?.name?.trim()||"所属団体"} href={"/club/dashboard?orgId="+encodeURIComponent(m.organizationId)} detail={(m.role==="owner"?"代表":m.role==="admin"?"管理担当":"メンバー")+"　団体の管理画面を開く"}/>)}</div>
+            :<div className="p-4"><p className={hint}>所属団体はまだありません。興味のある団体やイベントを探してみましょう。</p><div className="flex gap-2 mt-3 flex-wrap"><Link className={action} href="/search"><Search size={15} aria-hidden/>団体を探す</Link><Link className={action} href="/schedule"><CalendarDays size={15} aria-hidden/>イベントを探す</Link></div></div>}
+          <div className="border-t border-rule/60"><MenuRow href="/mypage/applications#manage" icon={FileCheck2} label="団体の登録・管理者申請" detail={pending?("審査中の申請が"+pending+"件あります"):"団体を運営する方はこちら"}/></div>
+        </section>
+        <section className={panel}>
+          <div className="flex justify-between items-center px-4 py-4 border-b border-rule/60"><h2 className="font-bold text-ink">保存したイベント</h2><Link className="text-ink text-xs font-bold hover:underline" href="/mypage/saved#events">すべて見る</Link></div>
+          {events?.upcoming.length?<div className="divide-y divide-rule/60">{events.upcoming.map(ev=><MenuRow key={ev.id} icon={CalendarDays} label={ev.title||"イベント"} href={"/events/"+encodeURIComponent(ev.id)} detail={new Date(ev.event_date).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"long",day:"numeric",weekday:"short",hour:"2-digit",minute:"2-digit"})+(ev.location&&!ev.location.startsWith("http")?"　"+ev.location:"")}/>)}</div>:
+            <div className="p-4 text-sm"><p className={hint}>{events?"これから開催される保存済みのイベントはありません。":"イベントを取得できません。"}</p><Link className="font-bold text-ink mt-2 inline-block hover:underline" href="/schedule">カレンダーを開く →</Link></div>}
+        </section>
+      </div>
+      <div className="min-w-0 space-y-5">
+        <section className={panel}>
+          <h2 className="font-bold text-ink px-4 pt-4 pb-3">応募と連絡</h2>
+          <div className="divide-y border-t border-rule/60 divide-rule/60">
+            <MenuRow href="/mypage/messages" icon={Mail} label="未読メッセージ" count={activity?.unreadCount??null}/>
+            {activity?.inbox.slice(0,3).map(t=><Link className="flex justify-between px-5 py-3 bg-ink/5 hover:bg-ink/10 text-sm text-ink gap-2" key={t.id} href={"/mypage/messages?app="+encodeURIComponent(t.id)}><span className="truncate">{t.organizations?.name||"団体からの連絡"}</span><b className="shrink-0">未読 {t.unread}</b></Link>)}
+            <MenuRow href="/mypage/applications#entries" icon={ClipboardList} label="応募履歴" count={activity?.entries.length??null} detail={activity?.entries[0]?.current_step?[activity.entries[0].organizations?.name,activity.entries[0].current_step].filter(Boolean).join("　"):undefined}/>
+            <MenuRow href="/mypage/saved" icon={Bookmark} label="保存した情報" count={savedCount} detail={savedCount!==null?"団体 "+saved+"件 ・ イベント "+events?.count+"件":undefined}/>
+            <MenuRow href="/mypage/notifications" icon={Bell} label="通知設定"/>
           </div>
-        ) : null}
+        </section>
+        {hasClubs&&<section className={panel+" divide-y divide-rule/60"}><MenuRow href="/search" icon={Search} label="団体を探す"/><MenuRow href="/schedule" icon={CalendarDays} label="イベントを探す"/></section>}
+        <button type="button" onClick={logout} className="text-sm text-graphite/80 hover:text-ink inline-flex gap-2 items-center p-2"><LogOut size={16} aria-hidden/>この端末でログアウト</button>
+        {logoutError&&<p role="alert">ログアウトできませんでした。再度お試しください。</p>}
       </div>
-
-      <p className="text-graphite text-base mb-8">
-        <span className="font-bold text-ink">{displayNameLabel}</span>
-        <span className="text-graphite"> さん、こんにちは</span>
-      </p>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-        {summaryCards.map(({ href, label, count, Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            className="bg-paper border border-rule rounded-lg p-5 shadow-sm hover:border-ink/30 transition-colors flex items-center justify-between"
-          >
-            <div className="flex items-center gap-3">
-              <Icon className="w-6 h-6 text-ink" aria-hidden="true" />
-              <div>
-                <p className="text-graphite text-xs">{label}</p>
-                <p className="text-ink text-2xl font-bold font-numeric tabular-nums">
-                  {summaryLoading ? "—" : count}
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-5 h-5 text-graphite/70 shrink-0" aria-hidden="true" />
-          </Link>
-        ))}
-      </div>
-
-      <Link
-        href="/mypage/profile"
-        className="inline-flex items-center gap-2 text-sm font-bold text-ink hover:underline"
-      >
-        <Pencil className="w-4 h-4" aria-hidden="true" />
-        プロフィールを編集する
-      </Link>
-    </main>
-  );
+    </div>
+  </main>;
 }

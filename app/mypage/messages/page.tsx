@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { ArrowLeft, MessageCircle, Users } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { ApplicationWithOrg } from "@/lib/types/application";
@@ -11,11 +12,13 @@ export default function MypageMessagesPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [applications, setApplications] = useState<ApplicationWithOrg[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError,setLoadError] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [unreadIds, setUnreadIds] = useState<Set<string>>(new Set());
   const [deeplinkAppId, setDeeplinkAppId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
+    setLoadError(false);
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
       setLoading(false);
@@ -48,7 +51,7 @@ export default function MypageMessagesPage() {
       .order("last_message_at", { ascending: false, nullsFirst: false });
 
     if (appError) {
-      console.error("applications fetch error:", appError);
+      setLoadError(true);
       setApplications([]);
       setLoading(false);
       return;
@@ -122,7 +125,7 @@ export default function MypageMessagesPage() {
   if (!userId) {
     return (
       <div className="h-full flex items-center justify-center p-6">
-        <p className="text-graphite/70">ログインしてください。</p>
+        <Link className="underline font-bold text-ink" href="/login">ログインしてメッセージを確認</Link>
       </div>
     );
   }
@@ -155,7 +158,8 @@ export default function MypageMessagesPage() {
           <div className="flex-1 overflow-y-auto hide-scrollbar">
             {applications.length === 0 ? (
               <div className="p-6 text-center text-graphite/70 text-sm">
-                エントリーした団体とのメッセージがここに表示されます
+                {loadError ? <p role="alert">会話を取得できませんでした。<button className="underline text-ink" onClick={()=>void loadData()}>再読み込み</button></p> : <>応募先や問い合わせ先とのメッセージがここに表示されます。
+                <Link className="block mt-4 font-bold text-ink underline" href="/search">団体を探す</Link></>}
               </div>
             ) : (
               <ul className="divide-y divide-rule">

@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, ChevronDown, LogOut, User } from "lucide-react";
+import { Bell, ChevronDown, LogOut, User, KeyRound, ShieldCheck } from "lucide-react";
 
 type UserMenuProps = {
   displayName: string;
+  isAdmin?: boolean;
   onLogout: () => void;
 };
 
-export default function UserMenu({ displayName, onLogout }: UserMenuProps) {
+export default function UserMenu({ displayName, onLogout, isAdmin }: UserMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -36,7 +37,7 @@ export default function UserMenu({ displayName, onLogout }: UserMenuProps) {
         className="inline-flex items-center gap-2 text-graphite hover:text-ink transition-colors text-sm font-bold whitespace-nowrap"
       >
         <User className="w-5 h-5" aria-hidden="true" />
-        {displayName}さん
+        <span className="truncate max-w-[10rem]">{displayName}さん</span>
         <ChevronDown className="w-4 h-4" aria-hidden="true" />
       </button>
       {isOpen && (
@@ -53,6 +54,8 @@ export default function UserMenu({ displayName, onLogout }: UserMenuProps) {
             <User className="w-4 h-4" aria-hidden="true" />
             マイページ
           </Link>
+          {isAdmin && <a href="/admin" role="menuitem" onClick={close} className="flex items-center gap-2 px-4 py-2.5 text-sm text-ink font-bold hover:bg-mist"><ShieldCheck size={16} aria-hidden/>運営管理画面</a>}
+          <Link href="/account/password" role="menuitem" onClick={close} className="flex items-center gap-2 px-4 py-2.5 text-sm text-graphite hover:bg-mist"><KeyRound size={16} aria-hidden/>パスワード設定</Link>
           <Link
             href="/mypage/notifications"
             role="menuitem"

@@ -63,13 +63,13 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const user = sessionData.session?.user;
+      const { data: sessionData } = await supabase.auth.getUser();
+      const user = sessionData.user;
 
       if (!user) {
         if (!cancelled) {
           setSessionChecked(true);
-          router.replace("/");
+          router.replace("/login?tab=operator");
         }
         return;
       }
@@ -84,14 +84,14 @@ export default function AdminDashboardPage() {
       if (profileError || !profileRows || profileRows.length === 0) {
         setIsAdmin(false);
         setSessionChecked(true);
-        router.replace("/");
+        router.replace("/mypage");
         return;
       }
 
       const role = (profileRows[0] as { role?: string }).role;
       setIsAdmin(role === "admin");
       setSessionChecked(true);
-      if (role !== "admin") router.replace("/");
+      if (role !== "admin") router.replace("/mypage");
     })();
 
     return () => {
@@ -121,10 +121,14 @@ export default function AdminDashboardPage() {
         <div className="flex items-start justify-between gap-4 mb-8">
           <div className="min-w-0">
             <h1 className="text-2xl md:text-3xl font-bold text-ink font-mincho">
-              管理者ダッシュボード（Admin Dashboard）
+              管理者ダッシュボード
             </h1>
             <p className="text-graphite/70 text-sm mt-2">
               運営・管理機能の入口です。必要なメニューを選択してください。
+            </p>
+            <p className="mt-4 flex flex-wrap gap-4 text-ink text-sm font-bold">
+              <Link href="/mypage" className="underline underline-offset-4">マイページ</Link>
+              <Link href="/account/password" className="underline underline-offset-4">パスワード設定</Link>
             </p>
           </div>
 

@@ -8,7 +8,7 @@ import {
   ClipboardList,
   Bookmark,
   Mail,
-  Bell,
+  Bell, KeyRound,
   Home,
   type LucideIcon,
 } from "lucide-react";
@@ -20,6 +20,7 @@ export const MYPAGE_NAV_LINKS: Array<{ href: string; label: string; Icon: Lucide
   { href: "/mypage/saved", label: "保存した情報", Icon: Bookmark, exact: true },
   { href: "/mypage/messages", label: "メッセージ", Icon: Mail, exact: true },
   { href: "/mypage/notifications", label: "通知設定", Icon: Bell, exact: true },
+  { href: "/account/password", label: "パスワード設定", Icon: KeyRound, exact: true },
 ];
 
 function linkClassFor(pathname: string | null, path: string, exact?: boolean): string {
@@ -34,7 +35,7 @@ function MypageNavLinks() {
   return (
     <nav className="flex flex-col gap-2">
       {MYPAGE_NAV_LINKS.map(({ href, label, Icon, exact }) => (
-        <Link key={href} className={linkClassFor(pathname, href, exact)} href={href}>
+        <Link key={href} aria-current={pathname===href?"page":undefined} className={linkClassFor(pathname, href, exact)} href={href}>
           <Icon className="w-6 h-6" aria-hidden="true" />
           <span className="text-sm font-medium">{label}</span>
         </Link>
@@ -45,8 +46,8 @@ function MypageNavLinks() {
 
 export default function MypageSidebar() {
   return (
-    <aside className="hidden w-64 flex-col bg-paper border-r border-rule lg:flex shrink-0">
-      <div className="flex h-full flex-col justify-between p-6">
+    <aside className="hidden w-60 flex-col bg-paper border-r border-rule lg:flex shrink-0">
+      <div className="flex h-full flex-col justify-between px-4 py-6">
         <div className="flex flex-col gap-8">
           <p className="text-graphite text-xs">マイページ</p>
           <MypageNavLinks />

@@ -1,394 +1,266 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { toast } from "sonner";
-import { supabase } from "@/lib/supabase";
+import Link from "next/link";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, KeyRound, Check } from "lucide-react";
 import { Input, Button } from "@/components/ui";
-import {
-  UNIVERSITY_OPTIONS,
-  UNIVERSITY_OTHER,
-  resolveUniversityValue,
-  toUniversityFormState,
-} from "@/constants/universities";
+import { UNIVERSITY_OPTIONS, UNIVERSITY_OTHER } from "@/constants/universities";
+import { supabase } from "@/lib/supabase";
+import { initialFields, profileChanges, yearOptions, type Fields, type Profile } from "./profileFields";
 
-type ProfileRow = {
+type Account = {
   id: string;
-  email: string | null;
-  display_name?: string | null;
-  full_name?: string | null;
-  university: string | null;
-  faculty: string | null;
-  enrollment_year?: string | null;
-  admission_year?: string | null;
-  graduation_year?: string | null;
-  contact_email?: string | null;
+  email: string;
+  extended: boolean;
+  exists: boolean;
+  initial: Fields;
 };
 
-const ADMISSION_YEAR_OPTIONS = [
-  { value: "", label: "選択してください" },
-  { value: "2026", label: "2026年度" },
-  { value: "2025", label: "2025年度" },
-  { value: "2024", label: "2024年度" },
-  { value: "2023", label: "2023年度" },
-  { value: "2022", label: "2022年度" },
-];
+type Screen =
+  | { state: "loading" | "failed" | "signedOut" }
+  | { state: "ready"; account: Account };
 
-const GRADUATION_YEAR_OPTIONS = [
-  { value: "", label: "選択してください" },
-  { value: "2030", label: "2030年度" },
-  { value: "2029", label: "2029年度" },
-  { value: "2028", label: "2028年度" },
-  { value: "2027", label: "2027年度" },
-  { value: "2026", label: "2026年度" },
-];
+const baseColumns = "id, display_name, university, faculty, enrollment_year";
+const columns = baseColumns + ", full_name, contact_email, admission_year, graduation_year";
+const mainClass = "mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-9 text-graphite";
+const labelClass = "mb-1.5 block text-sm font-bold text-ink";
+const selectClass = "block min-h-11 w-full border border-rule bg-paper px-3 py-2 text-base text-graphite focus:outline-2 focus:outline-ink";
+const linkClass = "inline-flex items-center gap-1.5 text-sm font-bold text-ink hover:underline";
+
+async function loadProfile(): Promise<Screen> {
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error && error.name !== "AuthSessionMissingError") return { state: "failed" };
+  if (error || !user) return { state: "signedOut" };
+
+  // Older databases have only the original set of profile fields.
+  const read = (keys: string) =>
+    supabase.from("profiles").select(keys).eq("id", user.id).maybeSingle();
+  let result = await read(columns);
+  const extended = !(result.error && ["42703", "PGRST204"].includes(result.error.code));
+  if (!extended) result = await read(baseColumns);
+  if (result.error) return { state: "failed" };
+
+  const row = result.data as Profile | null;
+  if (row && row.id !== user.id) return { state: "failed" };
+  return {
+    state: "ready",
+    account: {
+      id: user.id,
+      email: user.email?.trim() || "",
+      extended,
+      exists: !!row,
+      initial: initialFields(row, user.user_metadata ?? {}),
+    },
+  };
+}
 
 export default function MypageProfilePage() {
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authChecked, setAuthChecked] = useState(false);
-  const [userEmail, setUserEmail] = useState<string>("");
-  const [fullName, setFullName] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
-  const [university, setUniversity] = useState("");
-  const [universityOther, setUniversityOther] = useState("");
-  const [faculty, setFaculty] = useState("");
-  const [admissionYear, setAdmissionYear] = useState("");
-  const [graduationYear, setGraduationYear] = useState("");
-  const [isProfileSaving, setIsProfileSaving] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-
+  const [screen, setScreen] = useState<Screen>({ state: "loading" });
+  const [reload, setReload] = useState(0);
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
-      if (cancelled) return;
-      if (authError || !authUser) {
-        setAuthChecked(true);
-        setIsLoading(false);
-        return;
+    let current = true;
+    setScreen({ state: "loading" });
+    loadProfile()
+      .then((result) => { if (current) setScreen(result); })
+      .catch(() => { if (current) setScreen({ state: "failed" }); });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!current) return;
+      if (event === "SIGNED_OUT") {
+        current = false;
+        setScreen({ state: "signedOut" });
+      } else if (event === "SIGNED_IN" && session?.user) {
+        setScreen((old) => old.state === "ready" && old.account.id !== session.user.id
+          ? { state: "signedOut" }
+          : old);
       }
-      setUserId(authUser.id);
-      setAuthChecked(true);
-
-      const authEmail =
-        authUser.email?.trim() ||
-        (typeof authUser.new_email === "string" ? authUser.new_email.trim() : "") ||
-        "";
-      setUserEmail(authEmail);
-
-      const metaName =
-        (authUser.user_metadata?.full_name as string | undefined)?.trim() ||
-        (authUser.user_metadata?.name as string | undefined)?.trim() ||
-        "";
-
-      // 019 追加列を優先取得し、未適用環境では 006 基本列へフォールバック
-      let profileRow: unknown = null;
-      let profileError: { message?: string; code?: string } | null = null;
-      {
-        const fullSelect = await supabase
-          .from("profiles")
-          .select(
-            "id, email, display_name, full_name, university, faculty, enrollment_year, admission_year, graduation_year, contact_email"
-          )
-          .eq("id", authUser.id)
-          .maybeSingle();
-        profileRow = fullSelect.data;
-        profileError = fullSelect.error;
-
-        if (fullSelect.error) {
-          const msg = (fullSelect.error.message || "").toLowerCase();
-          const likelyMissingColumn =
-            msg.includes("column") ||
-            msg.includes("does not exist") ||
-            msg.includes("schema cache") ||
-            fullSelect.error.code === "PGRST204";
-          if (likelyMissingColumn) {
-            const baseSelect = await supabase
-              .from("profiles")
-              .select("id, email, display_name, university, faculty, enrollment_year")
-              .eq("id", authUser.id)
-              .maybeSingle();
-            profileRow = baseSelect.data;
-            profileError = baseSelect.error;
-          }
-        }
-      }
-
-      if (cancelled) return;
-
-      if (profileRow) {
-        const p = profileRow as ProfileRow;
-        setFullName(
-          String(p.display_name ?? metaName ?? "").trim() || metaName
-        );
-        const uniState = toUniversityFormState(p.university);
-        setUniversity(uniState.selected);
-        setUniversityOther(uniState.other);
-        setFaculty(p.faculty ?? "");
-        setAdmissionYear(p.enrollment_year ?? p.admission_year ?? "");
-        setGraduationYear(p.graduation_year ?? "");
-        setContactEmail((p.contact_email ?? "").trim() || authEmail);
-        if (authEmail && !(p.email ?? "").trim()) {
-          setUserEmail(authEmail);
-        }
-      } else {
-        setFullName(metaName);
-        setUniversity("");
-        setUniversityOther("");
-        setFaculty("");
-        setAdmissionYear("");
-        setGraduationYear("");
-        setContactEmail(authEmail);
-        const msg =
-          profileError &&
-          typeof profileError === "object" &&
-          ("message" in profileError || "code" in profileError)
-            ? String(
-                (profileError as { message?: string; code?: string }).message ||
-                  (profileError as { code?: string }).code ||
-                  ""
-              ).trim()
-            : "";
-        if (msg) {
-          console.warn("mypage/profile profiles fetch:", msg);
-        }
-      }
-
-      setIsLoading(false);
-    })();
+    });
     return () => {
-      cancelled = true;
+      current = false;
+      subscription.unsubscribe();
     };
-  }, []);
+  }, [reload]);
 
-  const handleProfileSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsProfileSaving(true);
-    try {
-      const { data: authData, error: authErr } = await supabase.auth.getUser();
-      if (authErr) {
-        console.error("Profile save error (auth):", authErr);
-        toast.error(authErr.message || "ログイン情報を取得できませんでした");
-        return;
-      }
-      const authUser = authData.user;
-      if (!authUser?.id) {
-        console.error("Profile save error: no user id on session");
-        toast.error("ログイン情報を取得できませんでした");
-        return;
-      }
+  return (
+    <main className={mainClass}>
+      <Link href="/mypage" className={linkClass}>
+        <ArrowLeft size={16} aria-hidden="true" /> マイページに戻る
+      </Link>
+      <div className="my-5 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-mincho text-2xl font-bold text-ink">プロフィール編集</h1>
+        <Link href="/account/password" className={linkClass}>
+          <KeyRound size={16} aria-hidden="true" /> パスワードの設定・変更
+        </Link>
+      </div>
+      {screen.state === "loading" && <p role="status">プロフィールを読み込んでいます…</p>}
+      {screen.state === "signedOut" && (
+        <p role="status">
+          ログイン情報をご確認ください。{" "}
+          <Link href="/login" className={linkClass}>ログインする</Link>
+        </p>
+      )}
+      {screen.state === "failed" && (
+        <div className="space-y-3 rounded-xl border border-rule bg-paper p-5">
+          <p role="alert">プロフィールを読み込めませんでした。</p>
+          <Button variant="outlineMuted" onClick={() => setReload((n) => n + 1)}>再読み込み</Button>
+        </div>
+      )}
+      {screen.state === "ready" && <ProfileForm key={screen.account.id} account={screen.account} />}
+    </main>
+  );
+}
 
-      const profileId = authUser.id;
-      const sessionEmail = authUser.email?.trim() || "";
-      const emailForProfile = sessionEmail || userEmail.trim() || null;
-      const contact = contactEmail.trim() || emailForProfile || null;
-      const nameTrim = fullName.trim() || null;
+function ProfileForm({ account }: { account: Account }) {
+  const [fields, setFields] = useState(account.initial);
+  const [saved, setSaved] = useState(account.exists ? account.initial : null);
+  const [message, setMessage] = useState<"saved" | "failed" | "changed" | "">("");
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+  const changes = profileChanges(fields, saved, account.extended);
+  const dirty = saved ? Object.keys(changes).length > 0 : Object.values(changes).some(Boolean);
 
-      const resolvedUniversity = resolveUniversityValue(university, universityOther);
-      const basePayload: Record<string, unknown> = {
-        id: profileId,
-        email: emailForProfile,
-        display_name: nameTrim,
-        university: resolvedUniversity || null,
-        faculty: faculty.trim() || null,
-        enrollment_year: admissionYear.trim() || null,
-      };
-
-      const fullPayload: Record<string, unknown> = {
-        ...basePayload,
-        full_name: nameTrim,
-        contact_email: contact,
-        admission_year: admissionYear.trim() || null,
-        graduation_year: graduationYear.trim() || null,
-        updated_at: new Date().toISOString(),
-      };
-
-      let upsertError = (await supabase.from("profiles").upsert(fullPayload, { onConflict: "id" }))
-        .error;
-
-      if (upsertError) {
-        const msg = (upsertError.message || "").toLowerCase();
-        const likelyMissingColumn =
-          msg.includes("column") ||
-          msg.includes("does not exist") ||
-          msg.includes("schema cache") ||
-          upsertError.code === "PGRST204";
-
-        if (likelyMissingColumn) {
-          upsertError = (await supabase.from("profiles").upsert(basePayload, { onConflict: "id" }))
-            .error;
-        }
-      }
-
-      if (upsertError) {
-        console.error("Profile save error:", JSON.stringify(upsertError), upsertError);
-        toast.error(
-          typeof upsertError.message === "string" && upsertError.message
-            ? upsertError.message
-            : "保存に失敗しました"
-        );
-        return;
-      }
-
-      if (profileId !== userId) {
-        setUserId(profileId);
-      }
-      if (emailForProfile && userEmail !== emailForProfile) {
-        setUserEmail(emailForProfile);
-      }
-      toast.success("プロフィールを保存しました");
-    } catch (err) {
-      console.error("Profile save error:", err);
-      toast.error(err instanceof Error ? err.message : "保存に失敗しました");
-    } finally {
-      setIsProfileSaving(false);
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <main className="max-w-3xl mx-auto px-4 py-8 md:py-12">
-        <p className="text-graphite/70 text-sm">読み込み中...</p>
-      </main>
-    );
+  function edit(patch: Partial<Fields>) {
+    setFields((old) => ({ ...old, ...patch }));
+    setMessage("");
   }
 
-  if (authChecked && !userId) {
-    return (
-      <main className="max-w-3xl mx-auto px-4 py-8 md:py-12">
-        <p className="text-graphite text-sm">ログインが必要です。</p>
-      </main>
-    );
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!dirty || busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    setMessage("");
+    try {
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (authError || user?.id !== account.id || (user.email?.trim() || "") !== account.email) {
+        setMessage("changed");
+        return;
+      }
+
+      // Keep the existing approval-notice destination when a contact address is omitted.
+      const contactEmail = fields.contactEmail.trim() || account.email;
+      const values = account.extended ? {
+        ...changes,
+        ...(!fields.contactEmail.trim() && account.email ? { contact_email: contactEmail } : {}),
+        updated_at: new Date().toISOString(),
+      } : changes;
+      const write = saved
+        ? supabase.from("profiles").update(values).eq("id", account.id)
+        : supabase.from("profiles").insert({ ...values, id: account.id, email: account.email || null });
+      const { data, error } = await write.select("id").maybeSingle();
+      if (error || data?.id !== account.id) {
+        setMessage("failed");
+        return;
+      }
+      const normalized = { ...fields, contactEmail: account.extended ? contactEmail : fields.contactEmail };
+      for (const key of Object.keys(normalized) as (keyof Fields)[]) {
+        normalized[key] = normalized[key].trim();
+      }
+      setFields(normalized);
+      setSaved(normalized);
+      setMessage("saved");
+      window.dispatchEvent(new Event("proofloop:profile-saved"));
+    } catch {
+      setMessage("failed");
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
   }
 
   return (
-    <main className="max-w-3xl mx-auto px-4 py-8 md:py-12">
-      <h1 className="text-ink text-2xl font-bold font-mincho mb-8">プロフィール編集</h1>
-      <form onSubmit={handleProfileSave} className="bg-paper border border-rule rounded-lg p-6 shadow-sm">
-        <div className="space-y-5">
-          <div>
-            <label htmlFor="profile-email" className="block text-graphite font-bold text-sm mb-2">
-              メールアドレス
-            </label>
-            <Input
-              id="profile-email"
-              type="email"
-              value={userEmail}
-              readOnly
-              disabled
-              className="w-full bg-mist text-graphite cursor-not-allowed"
-            />
-            <p className="text-graphite/70 text-xs mt-1">Supabase Authで登録したメールアドレスです</p>
+    <form onSubmit={save} className="overflow-hidden rounded-xl border border-rule bg-paper">
+      <fieldset disabled={saving} className="min-w-0">
+        <div className="grid gap-5 p-4 sm:grid-cols-2 sm:p-6">
+          <div className="sm:col-span-2">
+            <label htmlFor="profile-email" className={labelClass}>登録メールアドレス</label>
+            <Input id="profile-email" value={account.email || "未登録"} readOnly
+              aria-describedby="profile-email-help" className="bg-mist text-base" />
+            <p id="profile-email-help" className="mt-1.5 text-xs text-graphite/75">
+              ログインに使います。連絡先を編集してもこのアドレスは変わりません。
+            </p>
           </div>
           <div>
-            <label htmlFor="profile-full-name" className="block text-graphite font-bold text-sm mb-2">
-              氏名
-            </label>
-            <Input
-              id="profile-full-name"
-              type="text"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="例: 山田 太郎"
-              className="w-full"
-            />
+            <label htmlFor="profile-display-name" className={labelClass}>表示名</label>
+            <Input id="profile-display-name" value={fields.displayName} autoComplete="nickname"
+              onChange={(event) => edit({ displayName: event.target.value })} placeholder="ニックネームも使えます" />
           </div>
-          <div>
-            <label htmlFor="profile-contact-email" className="block text-graphite font-bold text-sm mb-2">
-              連絡用メールアドレス
-            </label>
-            <Input
-              id="profile-contact-email"
-              type="email"
-              value={contactEmail}
-              onChange={(e) => setContactEmail(e.target.value)}
-              placeholder="Gmail等"
-              className="w-full"
-            />
-          </div>
-          <div>
-            <label htmlFor="profile-university" className="block text-graphite font-bold text-sm mb-2">
-              大学名
-            </label>
-            <select
-              id="profile-university"
-              value={university}
-              onChange={(e) => {
-                const v = e.target.value;
-                setUniversity(v);
-                if (v !== UNIVERSITY_OTHER) setUniversityOther("");
-              }}
-              className="w-full border border-rule rounded px-3 py-2 text-graphite focus:ring-1 focus:ring-ink focus:border-ink"
-            >
-              <option value="">選択してください</option>
-              {UNIVERSITY_OPTIONS.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </select>
-            {university === UNIVERSITY_OTHER && (
-              <Input
-                id="profile-university-other"
-                type="text"
-                value={universityOther}
-                onChange={(e) => setUniversityOther(e.target.value)}
-                placeholder="大学名を入力"
-                className="w-full mt-2"
-              />
+          {account.extended && (
+            <>
+              <div>
+                <label htmlFor="profile-full-name" className={labelClass}>氏名</label>
+                <Input id="profile-full-name" value={fields.fullName} autoComplete="name"
+                  onChange={(event) => edit({ fullName: event.target.value })} placeholder="山田 太郎" />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="profile-contact-email" className={labelClass}>連絡用メールアドレス</label>
+                <Input id="profile-contact-email" type="email" autoComplete="email" value={fields.contactEmail}
+                  onChange={(event) => edit({ contactEmail: event.target.value })} placeholder={account.email || "任意"} aria-describedby="profile-contact-help" />
+                <p id="profile-contact-help" className="mt-1.5 text-xs text-graphite/75">
+                  団体の管理者申請の承認通知を受け取るアドレスです。空欄で保存すると登録メールアドレスを使用します。
+                </p>
+              </div>
+            </>
+          )}
+        </div>
+        <section className="border-t border-rule p-4 sm:p-6">
+          <h2 className="mb-4 font-bold text-ink">大学情報 <span className="text-sm font-normal text-graphite/75">（任意）</span></h2>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div>
+              <label htmlFor="profile-university" className={labelClass}>大学名</label>
+              <select id="profile-university" value={fields.university} className={selectClass}
+                onChange={(event) => edit({ university: event.target.value })}>
+                <option value="">選択してください</option>
+                {UNIVERSITY_OPTIONS.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+              {fields.university === UNIVERSITY_OTHER && (
+                <Input id="profile-university-other" value={fields.universityOther}
+                  aria-label="大学名を入力" placeholder="大学名を入力" className="mt-2"
+                  onChange={(event) => edit({ universityOther: event.target.value })} />
+              )}
+            </div>
+            <div>
+              <label htmlFor="profile-faculty" className={labelClass}>学部・学科</label>
+              <Input id="profile-faculty" value={fields.faculty} placeholder="文学部 心理学科"
+                onChange={(event) => edit({ faculty: event.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="profile-enrollment-year" className={labelClass}>入学年度</label>
+              <select id="profile-enrollment-year" className={selectClass} value={fields.admissionYear}
+                onChange={(event) => edit({ admissionYear: event.target.value })}>
+                <option value="">選択してください</option>
+                {yearOptions(fields.admissionYear, false).map((year) => <option key={year} value={year}>{year}年度</option>)}
+              </select>
+            </div>
+            {account.extended && (
+              <div>
+                <label htmlFor="profile-graduation-year" className={labelClass}>卒業予定年度</label>
+                <select id="profile-graduation-year" className={selectClass} value={fields.graduationYear}
+                  onChange={(event) => edit({ graduationYear: event.target.value })}>
+                  <option value="">選択してください</option>
+                  {yearOptions(fields.graduationYear, true).map((year) => <option key={year} value={year}>{year}年度</option>)}
+                </select>
+              </div>
             )}
           </div>
-          <div>
-            <label htmlFor="profile-faculty" className="block text-graphite font-bold text-sm mb-2">
-              学部・学科
-            </label>
-            <Input
-              id="profile-faculty"
-              type="text"
-              value={faculty}
-              onChange={(e) => setFaculty(e.target.value)}
-              placeholder="例: 文学部 心理学科"
-              className="w-full"
-            />
-          </div>
-          <div>
-            <label htmlFor="profile-enrollment-year" className="block text-graphite font-bold text-sm mb-2">
-              入学年度
-            </label>
-            <select
-              id="profile-enrollment-year"
-              value={admissionYear}
-              onChange={(e) => setAdmissionYear(e.target.value)}
-              className="w-full border border-rule rounded px-3 py-2 text-graphite focus:ring-1 focus:ring-ink focus:border-ink"
-            >
-              {ADMISSION_YEAR_OPTIONS.map((opt) => (
-                <option key={opt.value || "blank"} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="profile-graduation-year" className="block text-graphite font-bold text-sm mb-2">
-              卒業予定年度
-            </label>
-            <select
-              id="profile-graduation-year"
-              value={graduationYear}
-              onChange={(e) => setGraduationYear(e.target.value)}
-              className="w-full border border-rule rounded px-3 py-2 text-graphite focus:ring-1 focus:ring-ink focus:border-ink"
-            >
-              {GRADUATION_YEAR_OPTIONS.map((opt) => (
-                <option key={opt.value || "blank"} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+        </section>
+      </fieldset>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule bg-mist/50 p-4 sm:px-6">
+        <div className="text-sm">
+          {message === "saved" && (
+            <p role="status" className="flex flex-wrap items-center gap-2 text-ink">
+              <Check size={16} aria-hidden="true" /> プロフィールを保存しました
+              <Link href="/mypage" className="font-bold underline">マイページへ</Link>
+            </p>
+          )}
+          {message === "failed" && <p role="alert">保存できませんでした。入力内容を確認して再度お試しください。</p>}
+          {message === "changed" && <p role="alert">ログイン状態が変わりました。<Link href="/login" className="font-bold underline">再ログイン</Link></p>}
+          {!message && dirty && <p role="status">未保存の変更があります</p>}
         </div>
-        <Button type="submit" variant="primary" className="mt-6 w-full" disabled={isProfileSaving}>
-          {isProfileSaving ? "保存中..." : "保存する"}
+        <Button type="submit" className="w-full disabled:opacity-50 sm:w-auto" disabled={saving || !dirty}>
+          {saving ? "保存中…" : "保存する"}
         </Button>
-      </form>
-    </main>
+      </div>
+    </form>
   );
 }

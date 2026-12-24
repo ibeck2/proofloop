@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { ChevronRight, Plus, Mail, Users, ClipboardList, MessageCircle, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { asRows } from "@/lib/supabase-rows";
+import { normalizeJoinedRow } from "@/lib/organizationMembers";
 import { Input, Button } from "@/components/ui";
 import type { ApplicationWithOrg } from "@/lib/types/application";
 import ChatRoom from "@/components/ChatRoom";
@@ -17,6 +18,13 @@ type OrgRow = {
   category: string | null;
 };
 
+type PendingRequest = {
+  organization_id: string | null;
+  new_org_name: string | null;
+  new_org_university: string | null;
+};
+const norm = (v: string | null) => v?.trim().normalize("NFKC").toLowerCase() || "";
+
 export default function MypageApplicationsPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -25,7 +33,7 @@ export default function MypageApplicationsPage() {
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [entryApplications, setEntryApplications] = useState<ApplicationWithOrg[]>([]);
-  const [entryApplicationsLoading, setEntryApplicationsLoading] = useState(false);
+  const [entryApplicationsLoading, setEntryApplicationsLoading] = useState(true);
   const [messageModalApp, setMessageModalApp] = useState<ApplicationWithOrg | null>(null);
   const [unreadApplicationIds, setUnreadApplicationIds] = useState<Set<string>>(new Set());
   const [adminRequestModalOpen, setAdminRequestModalOpen] = useState(false);
@@ -37,7 +45,50 @@ export default function MypageApplicationsPage() {
   const [newOrgName, setNewOrgName] = useState("");
   const [newOrgUniversity, setNewOrgUniversity] = useState("");
   const [adminSubmitting, setAdminSubmitting] = useState(false);
-  const [pendingAdminOrgIds, setPendingAdminOrgIds] = useState<Set<string>>(new Set());
+  const [section, setSection] = useState<"manage" | "entries">("entries");
+  const [pending, setPending] = useState<PendingRequest[]>([]);
+  const [requestsState, setRequestsState] = useState<"loading" | "ready" | "error">("loading");
+  const [pendingAttempt, setPendingAttempt] = useState(0);
+  const [entryAttempt, setEntryAttempt] = useState(0);
+  const [entryFailed, setEntryFailed] = useState(false);
+  const [unreadFailed, setUnreadFailed] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [formError, setFormError] = useState("");
+  const locked = useRef(false);
+  const searchVersion = useRef(0);
+  const pendingAdminOrgIds = new Set(pending.map(r => r.organization_id).filter(Boolean));
+  const pendingNew = pending.filter(r => !r.organization_id);
+  const duplicateNew = pendingNew.some(r =>
+    norm(r.new_org_name) === norm(newOrgName) && norm(r.new_org_university) === norm(newOrgUniversity)
+  );
+
+  useEffect(() => {
+    const sync = () => setSection(window.location.hash === "#manage" ? "manage" : "entries");
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    setRequestsState("loading");
+    (async () => {
+      try {
+        const { data, error } = await supabase.from("organization_admin_requests")
+          .select("organization_id,new_org_name,new_org_university,status")
+          .eq("user_id", userId).eq("status", "pending");
+        if (error) throw error;
+        if (!cancelled) {
+          setPending(data ?? []);
+          setRequestsState("ready");
+        }
+      } catch {
+        if (!cancelled) setRequestsState("error");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [userId, pendingAttempt]);
 
   const handleMarkedAsRead = useCallback((applicationId: string) => {
     setUnreadApplicationIds((prev) => {
@@ -58,10 +109,14 @@ export default function MypageApplicationsPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (cancelled) return;
-      setUserId(user?.id ?? null);
-      setLoading(false);
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!cancelled) setUserId(user?.id ?? null);
+      } catch {
+        if (!cancelled) toast.error("ログイン状態を確認できませんでした");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     })();
     return () => {
       cancelled = true;
@@ -75,6 +130,8 @@ export default function MypageApplicationsPage() {
     }
     let cancelled = false;
     setEntryApplicationsLoading(true);
+    setEntryFailed(false);
+    setUnreadFailed(false);
     (async () => {
       const { data, error } = await supabase
         .from("applications")
@@ -97,11 +154,11 @@ export default function MypageApplicationsPage() {
         `
         )
         .eq("user_id", userId)
-        .neq("is_chat_only", true)
+        .or("is_chat_only.is.null,is_chat_only.eq.false")
         .order("created_at", { ascending: false });
       if (cancelled) return;
       if (error) {
-        console.error("applications fetch error:", error);
+        setEntryFailed(true);
         setEntryApplications([]);
         setEntryApplicationsLoading(false);
         return;
@@ -114,78 +171,68 @@ export default function MypageApplicationsPage() {
         current_step: row.current_step ?? "",
         applicant_message: row.applicant_message,
         created_at: row.created_at,
-        organizations: row.organizations ?? null,
+        organizations: normalizeJoinedRow(row.organizations),
       }));
       setEntryApplications(list);
       setEntryApplicationsLoading(false);
 
       const appIds = list.map((a) => a.id);
       if (appIds.length > 0) {
-        const { data: unreadRows } = await supabase
-          .from("application_messages")
-          .select("application_id")
-          .in("application_id", appIds)
-          .eq("is_from_club", true)
-          .is("read_at", null);
-        const ids = [...new Set((unreadRows ?? []).map((r: { application_id: string }) => r.application_id))];
-        setUnreadApplicationIds(new Set(ids));
-      } else {
-        setUnreadApplicationIds(new Set());
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
-
-  const runSearch = useCallback(async () => {
-    const keyword = searchKeyword.trim();
-    if (!keyword) {
-      setSearchResults([]);
-      setPendingAdminOrgIds(new Set());
-      setHasSearched(true);
-      return;
-    }
-    setIsSearching(true);
-    setHasSearched(true);
-    try {
-      const { data: rows, error } = await supabase
-        .from("organizations")
-        .select("id, name, university, category")
-        .ilike("name", `%${keyword}%`)
-        .limit(20);
-      if (error) throw error;
-      const list = (rows as OrgRow[]) ?? [];
-      setSearchResults(list);
-
-      if (userId) {
-        const orgIds = list.map((o) => o.id);
-        if (orgIds.length === 0) {
-          setPendingAdminOrgIds(new Set());
-        } else {
-          try {
-            const { data: pendingRows } = await supabase
-              .from("organization_admin_requests")
-              .select("organization_id,status")
-              .eq("user_id", userId)
-              .eq("status", "pending")
-              .in("organization_id", orgIds);
-            const ids = [...new Set((pendingRows ?? []).map((r: { organization_id: string | null }) => r.organization_id).filter(Boolean))] as string[];
-            setPendingAdminOrgIds(new Set(ids));
-          } catch {
-            setPendingAdminOrgIds(new Set());
+        try {
+          const { data: unreadRows, error: unreadError } = await supabase
+            .from("application_messages")
+            .select("application_id")
+            .in("application_id", appIds)
+            .eq("is_from_club", true)
+            .is("read_at", null);
+          if (cancelled) return;
+          if (unreadError) throw unreadError;
+          setUnreadApplicationIds(new Set((unreadRows ?? []).map(r => r.application_id)));
+        } catch {
+          if (!cancelled) {
+            setUnreadFailed(true);
+            setUnreadApplicationIds(new Set());
           }
         }
       } else {
-        setPendingAdminOrgIds(new Set());
+        setUnreadApplicationIds(new Set());
       }
+    })().catch(() => {
+      if (!cancelled) {
+        setEntryFailed(true);
+        setEntryApplicationsLoading(false);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [userId, entryAttempt]);
+
+  const clearSearch = (value: string) => {
+    searchVersion.current++;
+    setSearchKeyword(value);
+    setIsSearching(false);
+    setSearchFailed(false);
+    setHasSearched(false);
+    setSearchResults([]);
+  };
+
+  const runSearch = async () => {
+    const keyword = searchKeyword.trim();
+    if (!keyword || isSearching) return;
+    const version = ++searchVersion.current;
+    setIsSearching(true);
+    setSearchFailed(false);
+    setHasSearched(true);
+    try {
+      const { data: rows, error } = await supabase.from("organizations")
+        .select("id, name, university, category").ilike("name", `%${keyword}%`).limit(20);
+      if (error) throw error;
+      if (version === searchVersion.current) setSearchResults(rows ?? []);
     } catch {
-      setSearchResults([]);
-      setPendingAdminOrgIds(new Set());
+      if (version === searchVersion.current) setSearchFailed(true);
     } finally {
-      setIsSearching(false);
+      if (version === searchVersion.current) setIsSearching(false);
     }
-  }, [searchKeyword, userId]);
+  };
 
   const openAdminRequestExisting = (org: OrgRow) => {
     setAdminRequestMode("existing");
@@ -195,6 +242,7 @@ export default function MypageApplicationsPage() {
     setAdminMessage("");
     setNewOrgName("");
     setNewOrgUniversity("");
+    setFormError("");
     setAdminRequestModalOpen(true);
   };
 
@@ -206,6 +254,7 @@ export default function MypageApplicationsPage() {
     setAdminMessage("");
     setNewOrgName(searchKeyword.trim());
     setNewOrgUniversity("");
+    setFormError("");
     setAdminRequestModalOpen(true);
   };
 
@@ -220,49 +269,26 @@ export default function MypageApplicationsPage() {
       toast.error("ログインしてください");
       return;
     }
-    if (adminSubmitting) return;
-
+    if (locked.current || requestsState !== "ready") return;
+    const existing = adminRequestMode === "existing";
+    if (existing && (!adminTargetOrg || pendingAdminOrgIds.has(adminTargetOrg.id))) return;
+    if (!existing && (!newOrgName.trim() || !newOrgUniversity.trim() || duplicateNew)) return;
+    if (!adminProofLink.trim()) return;
+    locked.current = true;
     setAdminSubmitting(true);
+    setFormError("");
     try {
-      if (adminRequestMode === "existing") {
-        if (!adminTargetOrg) return;
-        if (!adminProofLink.trim()) {
-          toast.error("本人確認リンクを入力してください");
-          return;
-        }
-        const { error } = await supabase.from("organization_admin_requests").insert({
-          organization_id: adminTargetOrg.id,
-          sns_type: adminSnsType,
-          proof_link: adminProofLink.trim(),
-          message: adminMessage.trim() || null,
-          user_id: userId,
-        });
-        if (error) throw error;
-      } else {
-        if (!newOrgName.trim()) {
-          toast.error("団体名を入力してください");
-          return;
-        }
-        if (!newOrgUniversity.trim()) {
-          toast.error("主な活動大学を入力してください");
-          return;
-        }
-        if (!adminProofLink.trim()) {
-          toast.error("本人確認リンクを入力してください");
-          return;
-        }
-        const { error } = await supabase.from("organization_admin_requests").insert({
-          organization_id: null,
-          new_org_name: newOrgName.trim(),
-          new_org_university: newOrgUniversity.trim(),
-          sns_type: adminSnsType,
-          proof_link: adminProofLink.trim(),
-          message: adminMessage.trim() || null,
-          user_id: userId,
-        });
-        if (error) throw error;
-      }
-
+      const request: PendingRequest = {
+        organization_id: existing ? adminTargetOrg!.id : null,
+        new_org_name: existing ? null : newOrgName.trim(),
+        new_org_university: existing ? null : newOrgUniversity.trim(),
+      };
+      const { error } = await supabase.from("organization_admin_requests").insert({
+        ...request, sns_type: adminSnsType, proof_link: adminProofLink.trim(),
+        message: adminMessage.trim() || null, user_id: userId,
+      });
+      if (error) throw error;
+      setPending(rows => [...rows, request]);
       setAdminRequestModalOpen(false);
       setAdminTargetOrg(null);
       setAdminProofLink("");
@@ -270,17 +296,18 @@ export default function MypageApplicationsPage() {
       setAdminSnsType("X (旧Twitter)");
       setNewOrgName("");
       setNewOrgUniversity("");
-      toast.success("運営に申請を送信しました。審査完了までお待ちください。");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "申請に失敗しました");
+      requestAnimationFrame(()=>document.getElementById("pending-status")?.focus());
+    } catch {
+      setFormError("申請を送信できませんでした。入力内容は残っています。送信済みでないか確認してからお試しください。");
     } finally {
+      locked.current = false;
       setAdminSubmitting(false);
     }
   };
 
   if (loading) {
     return (
-      <main className="max-w-7xl mx-auto px-4 py-8 md:py-12">
+      <main className="max-w-[1160px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 pb-28">
         <p className="text-graphite/70 text-sm">読み込み中...</p>
       </main>
     );
@@ -288,46 +315,49 @@ export default function MypageApplicationsPage() {
 
   if (!userId) {
     return (
-      <main className="max-w-7xl mx-auto px-4 py-8 md:py-12">
+      <main className="max-w-[1160px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 pb-28">
         <p className="text-graphite text-sm">ログインが必要です。</p>
+        <Link href="/login" className="text-sm font-bold underline text-ink">ログイン</Link>
       </main>
     );
   }
 
   return (
-    <main className="max-w-7xl mx-auto px-4 py-8 md:py-12">
-      <h1 className="text-ink text-2xl font-bold font-mincho mb-8">応募・所属団体</h1>
+    <main className="max-w-[1160px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 pb-28">
+      <Link href="/mypage" className="text-sm font-bold text-ink hover:underline">← マイページ</Link>
+      <h1 className="text-ink text-2xl font-bold my-5">応募・所属団体</h1>
+      <nav aria-label="応募と管理者申請" className="flex gap-4 text-sm font-bold mb-5 border-b border-rule">
+        <a href="#entries" aria-current={section === "entries" ? "location" : undefined}
+          className="py-3 text-graphite/70 aria-[current=location]:border-b-2 aria-[current=location]:border-ink aria-[current=location]:text-ink">入会の応募履歴</a>
+        <a href="#manage" aria-current={section === "manage" ? "location" : undefined}
+          className="py-3 text-graphite/70 aria-[current=location]:border-b-2 aria-[current=location]:border-ink aria-[current=location]:text-ink">団体の管理者申請</a>
+      </nav>
 
-      <section className="mb-10">
-        <h2 className="text-ink text-lg font-bold font-mincho mb-4">自分の所属団体を探す（団体名で検索）</h2>
-        <div className="flex gap-2 mb-4">
-          <Input
-            type="text"
-            value={searchKeyword}
-            onChange={(e) => setSearchKeyword(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), runSearch())}
-            placeholder="団体名で検索"
-            className="flex-1"
-          />
-          <Button type="button" variant="primary" onClick={runSearch} className="shrink-0">
-            検索
-          </Button>
-        </div>
+      <section id="manage" hidden={section !== "manage"} className="scroll-mt-36 bg-paper rounded-lg border border-rule p-4 md:p-6 mb-8">
+        <h2 className="text-ink text-lg font-bold mb-2">団体を管理したい方へ</h2>
+        <p className="text-sm leading-relaxed mb-4">所属団体の代表や担当者が、団体ページを管理するための申請です。運営の承認後に利用できます。
+          入会したい方は<Link href="/search" className="font-bold text-ink underline">団体を探す</Link>から応募してください。</p>
+        {requestsState === "error" ? (
+          <p role="alert" className="text-seal text-sm mb-4">申請状況を確認できませんでした。 <button type="button" className="underline font-bold" onClick={() => setPendingAttempt(n => n + 1)}>再読み込み</button></p>
+        ) : requestsState === "loading" ? <p role="status" className="text-sm mb-4">申請状況を確認中…</p> : pending.length > 0 && (
+          <div id="pending-status" tabIndex={-1} role="status" className="bg-mist rounded p-3 text-sm mb-4 break-words scroll-mt-24">
+            <strong className="text-ink">審査中の申請　{pending.length}件</strong>
+            <p className="mt-1">運営が確認しています。審査完了までお待ちください。</p>
+            {pendingNew.map((r, i) => <p key={i} className="mt-1">{r.new_org_name}（{r.new_org_university}）</p>)}
+          </div>
+        )}
+        <form className="flex gap-2 mb-4" onSubmit={e => { e.preventDefault(); void runSearch(); }}>
+          <Input type="search" value={searchKeyword} onChange={e => clearSearch(e.target.value)}
+            aria-label="団体名で検索" placeholder="団体名で検索" className="min-w-0 flex-1" />
+          <Button type="submit" disabled={!searchKeyword.trim() || isSearching} className="shrink-0 disabled:opacity-50">検索</Button>
+        </form>
         {isSearching ? (
           <p className="text-graphite/70 text-sm py-6 text-center">検索中...</p>
+        ) : searchFailed ? (
+          <p role="alert" className="text-sm text-seal">検索に失敗しました。もう一度検索してください。</p>
         ) : hasSearched ? (
           searchResults.length === 0 ? (
-            <div className="text-graphite/70 text-sm py-6 text-center bg-paper border border-rule rounded p-6">
-              <p>該当する団体が見つかりませんでした</p>
-              <button
-                type="button"
-                onClick={openAdminRequestNew}
-                className="mt-4 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-ink text-paper hover:bg-ink/90 transition-colors font-medium text-sm"
-              >
-                <Plus className="w-[18px] h-[18px]" aria-hidden="true" />
-                新規団体として登録申請する
-              </button>
-            </div>
+            <p className="text-graphite/70 text-sm py-4 text-center">該当する団体はありません。別の名前で検索するか、新しい団体として申請できます。</p>
           ) : (
             <ul className="space-y-4">
               {searchResults.map((org) => (
@@ -337,7 +367,7 @@ export default function MypageApplicationsPage() {
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                     <div className="min-w-0">
-                      <p className="text-ink font-bold text-base truncate">{org.name || "（団体名なし）"}</p>
+                      <p className="text-ink font-bold text-base break-words">{org.name || "（団体名なし）"}</p>
                       <p className="text-graphite/70 text-sm mt-1">{org.university || "—"}</p>
                       {org.category && (
                         <span className="inline-block mt-2 text-xs font-medium text-graphite bg-mist px-2 py-0.5 rounded">
@@ -349,7 +379,7 @@ export default function MypageApplicationsPage() {
                       type="button"
                       variant="outline"
                       onClick={() => openAdminRequestExisting(org)}
-                      disabled={pendingAdminOrgIds.has(org.id)}
+                      disabled={requestsState !== "ready" || pendingAdminOrgIds.has(org.id)}
                       className="shrink-0 w-full sm:w-auto"
                     >
                       {pendingAdminOrgIds.has(org.id) ? "申請審査中" : "この団体の管理者になる（申請）"}
@@ -360,11 +390,18 @@ export default function MypageApplicationsPage() {
             </ul>
           )
         ) : null}
+        <div className="mt-5 pt-4 border-t border-rule">
+          <p className="text-sm text-graphite/70 mb-3">まだ掲載されていない団体は、こちらから申請できます。</p>
+          <button type="button" disabled={requestsState !== "ready"} onClick={openAdminRequestNew}
+            className="inline-flex items-center gap-2 text-sm font-bold text-ink disabled:opacity-50 hover:underline">
+            <Plus className="w-4 h-4" aria-hidden="true" />新規団体として登録申請する
+          </button>
+        </div>
       </section>
 
-      <section className="mb-10">
+      <section id="entries" hidden={section !== "entries"} className="scroll-mt-36 mb-10">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h2 className="text-ink text-lg font-bold font-mincho">現在エントリー中の団体</h2>
+          <h2 className="text-ink text-lg font-bold">入会の応募履歴</h2>
           {entryApplications.length > 0 && (
             <Link
               href="/mypage/messages"
@@ -375,8 +412,11 @@ export default function MypageApplicationsPage() {
             </Link>
           )}
         </div>
-        <div className="bg-paper border border-rule rounded-lg p-6 shadow-sm">
-          {entryApplicationsLoading ? (
+        <div className="bg-paper border border-rule/70 rounded-xl p-3 md:p-6">
+          {unreadFailed && <p role="alert" className="mb-3 text-sm text-seal">未読状況を読み込めませんでした。<button className="underline" onClick={() => setEntryAttempt(n => n + 1)}>再読み込み</button></p>}
+          {entryFailed ? (
+            <p role="alert" className="text-sm text-seal">応募履歴を読み込めませんでした。<button className="underline font-bold" onClick={() => setEntryAttempt(n => n + 1)}>再読み込み</button></p>
+          ) : entryApplicationsLoading ? (
             <div className="flex flex-col items-center justify-center py-10 px-4 rounded-lg bg-mist/80 border border-dashed border-rule">
               <p className="text-graphite/70 text-sm">読み込み中...</p>
             </div>
@@ -384,7 +424,8 @@ export default function MypageApplicationsPage() {
             <div className="flex flex-col items-center justify-center py-10 px-4 rounded-lg bg-mist/80 border border-dashed border-rule">
               <ClipboardList className="w-9 h-9 text-graphite/40 mb-2" aria-hidden="true" />
               <p className="text-graphite/70 text-sm text-center">エントリー中の団体はまだありません</p>
-              <p className="text-graphite/70 text-xs mt-1">団体詳細ページからエントリーできます</p>
+              <p className="text-graphite/70 text-xs mt-1">団体の詳細ページから応募できます。</p>
+              <Link href="/search" className="mt-4 font-bold text-sm text-ink underline">団体を探す</Link>
             </div>
           ) : (
             <ul className="space-y-4">
@@ -401,7 +442,7 @@ export default function MypageApplicationsPage() {
                           <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-ink" />
                         </span>
                       )}
-                      <div className="flex gap-4">
+                      <div className="flex gap-2 sm:gap-4">
                         {app.organizations?.logo_url ? (
                           <img
                             src={app.organizations.logo_url}
@@ -414,7 +455,7 @@ export default function MypageApplicationsPage() {
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          <h4 className="text-ink font-bold text-base">
+                          <h4 className="text-ink font-bold text-base break-words">
                             {app.organizations?.name ?? "（団体名なし）"}
                           </h4>
                           {(app.organizations?.university ?? app.organizations?.category) && (
@@ -422,8 +463,8 @@ export default function MypageApplicationsPage() {
                               {[app.organizations?.university, app.organizations?.category].filter(Boolean).join(" · ")}
                             </p>
                           )}
-                          <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-mist border border-rule">
-                            <span className="text-xs font-medium text-ink">現在の選考ステータス：</span>
+                          <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1 items-center break-all">
+                            <span className="text-xs font-medium text-ink">選考状況</span>
                             <span className="text-sm font-bold text-ink">{app.current_step || "—"}</span>
                           </div>
                         </div>
@@ -477,7 +518,7 @@ export default function MypageApplicationsPage() {
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
-            <div className="px-6 py-4 flex-1 min-h-0 flex flex-col min-h-[320px]">
+            <div className="px-4 sm:px-6 py-4 flex-1 min-h-0 flex flex-col overflow-auto">
               {messageModalApp?.id && userId ? (
                 <ChatRoom
                   applicationId={messageModalApp.id}
@@ -509,7 +550,7 @@ export default function MypageApplicationsPage() {
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-rule">
               <h3 id="admin-request-title" className="text-lg font-bold text-graphite">
-                管理者権限の申請
+                {adminRequestMode === "new" ? "新規団体の登録申請" : "団体管理者の申請"}
               </h3>
               <button
                 type="button"
@@ -541,7 +582,7 @@ export default function MypageApplicationsPage() {
                         団体名 <span className="text-ink">*</span>
                       </label>
                       <Input
-                        value={newOrgName}
+                        aria-label="団体名" value={newOrgName}
                         onChange={(e) => setNewOrgName(e.target.value)}
                         placeholder="団体名"
                         disabled={adminSubmitting}
@@ -553,7 +594,7 @@ export default function MypageApplicationsPage() {
                         主な活動大学 <span className="text-ink">*</span>
                       </label>
                       <Input
-                        value={newOrgUniversity}
+                        aria-label="主な活動大学" value={newOrgUniversity}
                         onChange={(e) => setNewOrgUniversity(e.target.value)}
                         placeholder="例: 東京大学"
                         disabled={adminSubmitting}
@@ -569,10 +610,10 @@ export default function MypageApplicationsPage() {
                     <span className="text-ink"> *</span>
                   </label>
                   <select
-                    value={adminSnsType}
+                    aria-label="SNS・リンクの種類" value={adminSnsType}
                     onChange={(e) => setAdminSnsType(e.target.value)}
                     disabled={adminSubmitting}
-                    className="w-full border border-rule rounded px-3 py-2 text-graphite focus:ring-1 focus:ring-ink focus:border-ink"
+                    className="w-full bg-paper border border-rule rounded px-3 py-2 text-graphite focus:ring-1 focus:ring-ink focus:border-ink"
                   >
                     <option value="X (旧Twitter)">X (旧Twitter)</option>
                     <option value="Instagram">Instagram</option>
@@ -586,7 +627,7 @@ export default function MypageApplicationsPage() {
                     本人確認リンク <span className="text-ink">*</span>
                   </label>
                   <Input
-                    value={adminProofLink}
+                    aria-label="本人確認リンク" value={adminProofLink}
                     onChange={(e) => setAdminProofLink(e.target.value)}
                     placeholder="公式SNSのURL等を入力してください"
                     disabled={adminSubmitting}
@@ -600,7 +641,7 @@ export default function MypageApplicationsPage() {
                 <div>
                   <label className="block text-graphite font-bold text-sm mb-2">運営へのメッセージ</label>
                   <textarea
-                    value={adminMessage}
+                    aria-label="運営へのメッセージ" value={adminMessage}
                     onChange={(e) => setAdminMessage(e.target.value)}
                     placeholder="私が代表の〇〇です"
                     rows={4}
@@ -610,7 +651,9 @@ export default function MypageApplicationsPage() {
                 </div>
               </div>
 
-              <div className="mt-6 flex gap-2">
+              {formError && <p role="alert" className="text-sm text-seal mt-3">{formError}</p>}
+              {adminRequestMode === "new" && duplicateNew && <p role="status" className="text-sm text-seal mt-3">この団体の登録申請は審査中です。</p>}
+              <div className="mt-6 flex flex-col-reverse sm:flex-row gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -625,7 +668,7 @@ export default function MypageApplicationsPage() {
                   variant="primary"
                   className="flex-1"
                   disabled={
-                    adminSubmitting ||
+                    adminSubmitting || requestsState !== "ready" || (adminRequestMode === "new" && duplicateNew) ||
                     (adminRequestMode === "existing"
                       ? !adminTargetOrg?.id || !adminProofLink.trim()
                       : !newOrgName.trim() || !newOrgUniversity.trim() || !adminProofLink.trim())

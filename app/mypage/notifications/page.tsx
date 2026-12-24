@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import Link from "next/link";
 import { toast } from "sonner";
 import {
   fetchMyOrganizationMemberships,
@@ -19,6 +20,8 @@ export default function MypageNotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [memberships, setMemberships] = useState<OrganizationMembership[]>([]);
   const [rows, setRows] = useState<NotificationPreferenceRow[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [notice,setNotice] = useState<{key:string;ok:boolean} | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
@@ -39,6 +42,7 @@ export default function MypageNotificationsPage() {
         .eq("user_id", user.id),
     ]);
 
+    setFailed(!!(membershipResult.error || prefResult.error));
     if (membershipResult.error) {
       console.error("memberships fetch error:", membershipResult.error);
       toast.error("所属団体の読み込みに失敗しました");
@@ -63,9 +67,10 @@ export default function MypageNotificationsPage() {
     organizationId: string,
     nextEnabled: boolean
   ) => {
-    if (!userId) return;
+    if (!userId || savingKey || failed) return;
     const key = `${notificationType}:${organizationId}`;
     setSavingKey(key);
+    setNotice(null);
     try {
       const existing = rows.find(
         (r) =>
@@ -74,11 +79,12 @@ export default function MypageNotificationsPage() {
       );
 
       if (existing) {
-        const { error } = await supabase
+        const { data:savedRow, error } = await supabase
           .from("notification_preferences")
           .update({ enabled: nextEnabled })
-          .eq("id", existing.id);
-        if (error) throw error;
+          .eq("id", existing.id).eq("user_id",userId).eq("organization_id",organizationId)
+          .select("id").maybeSingle();
+        if (error || !savedRow) throw error || new Error("保存対象が変わりました");
         setRows((prev) =>
           prev.map((r) => (r.id === existing.id ? { ...r, enabled: nextEnabled } : r))
         );
@@ -97,10 +103,10 @@ export default function MypageNotificationsPage() {
         setRows((prev) => [...prev, data as NotificationPreferenceRow]);
       }
       // nextEnabled=true かつ既存行なし＝既にデフォルトON。書き込み不要。
-      toast.success("通知設定を更新しました");
+      setNotice({key,ok:true});
     } catch (err) {
       console.error("notification preference update error:", err);
-      toast.error("更新に失敗しました");
+      setNotice({key,ok:false});
     } finally {
       setSavingKey(null);
     }
@@ -121,7 +127,7 @@ export default function MypageNotificationsPage() {
   if (!userId) {
     return (
       <main className="p-6 md:p-10">
-        <p className="text-graphite">ログインが必要です。</p>
+        <Link href="/login" className="text-ink underline">ログインして通知を設定</Link>
       </main>
     );
   }
@@ -130,9 +136,10 @@ export default function MypageNotificationsPage() {
     <main className="max-w-[640px] mx-auto px-4 py-8 md:py-12">
       <h1 className="text-ink text-2xl font-bold font-mincho mb-8">通知設定</h1>
 
-      {memberships.length === 0 ? (
+      {failed ? <p role="alert">設定を読み込めませんでした。<button className="text-ink underline ml-2" onClick={()=>void loadAll()}>再読み込み</button></p> : memberships.length === 0 ? (
         <p className="text-graphite/70 text-sm">
           通知設定は所属団体ごとに管理します。所属している団体がまだありません。
+          <Link className="block mt-3 font-bold text-ink underline" href="/search">団体を探す</Link>
         </p>
       ) : (
         <div className="space-y-6">
@@ -151,16 +158,16 @@ export default function MypageNotificationsPage() {
                     t.id,
                     m.organizationId
                   );
-                  const key = `${t.id}:${m.organizationId}`;
+
                   return (
                     <label
-                      key={key}
+                      key={t.id}
                       className="flex items-start gap-3 rounded border border-rule px-4 py-3 text-sm"
                     >
                       <input
                         type="checkbox"
                         checked={enabled}
-                        disabled={savingKey === key}
+                        disabled={savingKey !== null}
                         onChange={(e) =>
                           handleToggle(t.id, m.organizationId, e.target.checked)
                         }
@@ -171,6 +178,11 @@ export default function MypageNotificationsPage() {
                         <span className="block text-graphite/70 mt-0.5">
                           {t.description}
                         </span>
+                        {notice?.key===t.id+":"+m.organizationId && <span
+                          role={notice.ok ? "status":"alert"}
+                          className={notice.ok ? "block mt-1 text-ink font-bold" : "block mt-1 text-seal"}>
+                          {notice.ok ? "通知設定を保存しました":"更新に失敗しました。もう一度お試しください。"}
+                        </span>}
                       </span>
                     </label>
                   );

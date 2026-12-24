@@ -73,37 +73,56 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [profileDisplayName, setProfileDisplayName] = useState<string | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => setSession(session ?? null));
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session ?? null);
-      setProfileDisplayName(null);
-      setProfileLoaded(false);
-    });
-    return () => subscription.unsubscribe();
-  }, []);
+  const [adminId,setAdminId]=useState<string|null>(null);
+  const isAdmin=!!adminId && adminId===session?.user.id;
+  const [accountRevision,refreshAccount]=useState(0);
 
   useEffect(() => {
-    if (!session?.user?.id) {
-      setProfileLoaded(true);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      const { data: rows } = await supabase
-        .from("profiles")
-        .select("display_name")
-        .eq("id", session.user.id)
-        .limit(1);
-      if (cancelled) return;
-      const name = (rows?.[0] as { display_name: string | null } | undefined)?.display_name?.trim() || null;
-      setProfileDisplayName(name);
-      setProfileLoaded(true);
-    })();
+    let active = true;
+    let known: string | null = null;
+    const refresh=()=>{if(active && document.visibilityState!=="hidden")refreshAccount(x=>x+1);};
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
+      if(!active) return;
+      const id = next?.user.id ?? null;
+      if(id!==known || !id) {
+        setAdminId(null);
+        setProfileDisplayName(null);
+        setProfileLoaded(!id);
+      }
+      known=id;
+      setSession(next ?? null);
+      if(event==="PASSWORD_RECOVERY" && window.location.pathname!=="/account/password") {
+        // A site-root recovery redirect still goes through the signed-in account screen.
+        setTimeout(()=>{if(active)router.replace("/account/password")},0);
+      }
+      if(event==="USER_UPDATED" || event==="SIGNED_IN")refresh();
+    });
+    window.addEventListener("proofloop:profile-saved",refresh);
+    window.addEventListener("focus",refresh);
     return () => {
-      cancelled = true;
+      active=false;
+      window.removeEventListener("proofloop:profile-saved",refresh);
+      window.removeEventListener("focus",refresh);
+      subscription.unsubscribe();
     };
-  }, [session?.user?.id]);
+  }, [router]);
+
+  useEffect(() => {
+    const id=session?.user.id;
+    if(!id)return;
+    let cancelled=false;
+    (async()=>{
+      try {
+        const {data,error}=await supabase.from("profiles").select("display_name,full_name,role").eq("id",id).maybeSingle();
+        if(cancelled)return;
+        setAdminId(!error && data?.role==="admin" ? id : null);
+        setProfileDisplayName(data?.display_name?.trim()||data?.full_name?.trim()||null);
+      } catch {
+        if(!cancelled)setAdminId(null);
+      } finally { if(!cancelled)setProfileLoaded(true); }
+    })();
+    return ()=>{cancelled=true};
+  },[session?.user.id,accountRevision]);
 
   // 団体管理ページに入ったら管理者用タブをデフォルトにする（一般ページから遷移してきた場合も追従させる）
   useEffect(() => {
@@ -158,7 +177,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               変わりレイアウトが崩れるのを防ぐ（ダークモードトグル追加時に実際に発生した）。 */}
           <div className="flex items-center gap-6 md:gap-8">
             {showStudentNav && (
-              <nav className="hidden md:flex items-center gap-6 md:gap-8 text-graphite font-bold text-sm shrink-0">
+              <nav className="hidden lg:flex items-center gap-6 lg:gap-8 text-graphite font-bold text-sm shrink-0">
                 {PRIMARY_NAV_LINKS.map(({ href, label, Icon, matchPrefixes }) => {
                   const active = isPathActive(pathname ?? "", matchPrefixes);
                   return (
@@ -184,11 +203,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 このdiv自体は条件分岐せず常にレンダリングしてgap-3を維持する。 */}
             <div className="flex items-center gap-3">
               {showStudentNav && (
-                <div className="hidden md:flex items-center gap-3">
+                <div className="hidden lg:flex items-center gap-3">
                   {session ? (
                     <UserMenu
                       displayName={profileLoaded ? displayName : "ゲスト"}
-                      onLogout={handleLogout}
+                      onLogout={handleLogout} isAdmin={isAdmin}
                     />
                   ) : (
                     <>
@@ -225,7 +244,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   aria-label="メニューを開く"
                   aria-expanded={isMenuOpen}
-                  className="md:hidden p-2 -mr-2 text-graphite hover:text-ink transition-colors"
+                  className="lg:hidden p-2 -mr-2 text-graphite hover:text-ink transition-colors"
                   onClick={() => setIsMenuOpen((prev) => !prev)}
                 >
                   {isMenuOpen ? (
@@ -246,7 +265,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <div
             role="presentation"
             aria-hidden={!isMenuOpen}
-            className={`md:hidden fixed inset-0 z-[110] overscroll-contain touch-none bg-black/40 transition-opacity duration-200 ${
+            className={`lg:hidden fixed inset-0 z-[110] overscroll-contain touch-none bg-black/40 transition-opacity duration-200 ${
               isMenuOpen ? "opacity-100" : "opacity-0 pointer-events-none"
             }`}
             onClick={closeMenu}
@@ -254,7 +273,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <aside
             aria-label="メニュー"
             aria-hidden={!isMenuOpen}
-            className={`md:hidden fixed top-0 right-0 z-[120] h-full w-[min(280px,85vw)] max-w-[280px] bg-paper shadow-xl overscroll-contain transition-transform duration-200 ease-out ${
+            className={`lg:hidden fixed top-0 right-0 z-[120] h-full w-[min(280px,85vw)] max-w-[280px] bg-paper shadow-xl overscroll-contain transition-transform duration-200 ease-out ${
               isMenuOpen ? "translate-x-0" : "translate-x-full"
             }`}
           >
@@ -345,7 +364,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       <User className="w-5 h-5" aria-hidden="true" />
                       マイページ
                     </Link>
-                    <div className="flex items-center gap-2 text-graphite text-sm font-medium px-2 py-2">
+                    {isAdmin && <a className="px-4 py-3 font-bold text-sm text-ink" href="/admin" onClick={closeMenu}>運営管理画面</a>}
+                    <Link className="px-4 py-3 font-bold text-sm text-ink" href="/account/password" onClick={closeMenu}>パスワード設定</Link>
+                    <div className="flex items-center gap-2 text-graphite text-sm font-medium px-2 py-2 break-all">
                       {profileLoaded ? loginLabel : "ログイン中: ゲストさん"}
                     </div>
                     <button
@@ -382,7 +403,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {children}
       {/* 学生向けモバイルフッター */}
       {showStudentNav && (
-        <nav className="md:hidden fixed bottom-0 left-0 w-full bg-paper border-t border-rule flex justify-around py-3 z-50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+        <nav className="lg:hidden fixed bottom-0 left-0 w-full bg-paper border-t border-rule flex justify-around py-3 z-50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
           {MOBILE_NAV_LINKS.map(({ href, label, Icon, matchPrefixes }) => {
             const active = isPathActive(pathname ?? "", matchPrefixes);
             return (

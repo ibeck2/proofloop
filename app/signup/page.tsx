@@ -519,7 +519,7 @@ export default function SignupPage() {
                 {errors.password && <p className="mt-1 text-seal text-xs">{errors.password.message}</p>}
               </div>
               <div className="text-right">
-                <Link href="/login" className="text-sm text-graphite hover:text-ink hover:underline">
+                <Link href="/account/password?reset=1" className="text-sm text-graphite hover:text-ink hover:underline">
                   パスワードを忘れた場合
                 </Link>
               </div>

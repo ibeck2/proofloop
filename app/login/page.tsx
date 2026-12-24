@@ -1,291 +1,158 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
-import { Repeat } from "lucide-react";
-import { Button, Input } from "@/components/ui";
+import Button from "@/components/ui/Button";
+import Input from "@/components/ui/Input";
+import { AccountPanel, AdminEntry, labelStyle, linkStyle } from "@/components/auth81/AccountPanel";
 import { supabase } from "@/lib/supabase";
 import { CLAIM_RETURN_KEY } from "@/lib/claims/returnUrl";
+import { claimReturnPath, loginTab, type LoginTab } from "@/lib/auth81/account";
 
-const OPERATIONS_EMAIL_WHITELIST = "ibeckzoom@gmail.com";
-const UNIVERSITY_DOMAIN_ERROR = "大学発行のメールアドレス（.ac.jpなど）を入力してください";
+const tabs = { student: "学生・団体", company: "企業", operator: "運営" };
+const labels = { student: "大学のメールアドレス", company: "法人メールアドレス", operator: "運営用メールアドレス" };
 
-type TabType = "student" | "company";
-
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
+function isUniversityEmail(email: string) {
+  // Preserve the original login exception. Admin access always uses the database role.
+  if (email === "ibeckzoom@gmail.com") return true;
+  const domain = email.split("@")[1];
+  return !!domain && (domain.endsWith(".ac.jp") || domain.endsWith(".waseda.jp") ||
+    domain === "keio.jp" || domain.endsWith(".keio.jp"));
 }
 
-function isAllowedUniversityDomainFromEmail(email: string): boolean {
-  const normalized = normalizeEmail(email);
-  if (normalized === OPERATIONS_EMAIL_WHITELIST) {
-    return true;
+function consumeClaim() {
+  try {
+    const value = sessionStorage.getItem(CLAIM_RETURN_KEY);
+    sessionStorage.removeItem(CLAIM_RETURN_KEY);
+    return claimReturnPath(value);
+  } catch {
+    return null;
   }
-  const domain = normalized.split("@")[1];
-  return (
-    !!domain &&
-    (domain.endsWith(".ac.jp") ||
-      domain.endsWith(".waseda.jp") ||
-      domain === "keio.jp" ||
-      domain.endsWith(".keio.jp"))
-  );
 }
 
 export default function LoginPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<TabType>("student");
-  const [acEmail, setAcEmail] = useState("");
-  const [companyEmail, setCompanyEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [companyPassword, setCompanyPassword] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [tab, setTab] = useState<LoginTab>("student");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const locked = useRef(false);
+  const [signedIn, setSignedIn] = useState<"admin" | "member" | "retry" | null>(null);
 
-  const signIn = async (
-    email: string,
-    passwordRaw: string
-  ): Promise<{ success: boolean; error?: string }> => {
-    const trimmedEmail = normalizeEmail(email);
-    const trimmedPassword = passwordRaw.trim();
-    if (!trimmedEmail || !trimmedPassword) {
-      return { success: false, error: "メールアドレスとパスワードを入力してください。" };
+  useEffect(() => {
+    setTab(loginTab(window.location.search));
+  }, []);
+
+  function changeTab(next: LoginTab) {
+    if (locked.current || next === tab) return;
+    setTab(next);
+    setError("");
+    setSignedIn(null);
+  }
+
+  function fail(message: string) {
+    setError(message);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (locked.current) return;
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get("email") ?? "").trim().toLowerCase();
+    const password = String(form.get("password") ?? "");
+    setError("");
+    if (!email || !password.trim()) return fail("メールアドレスとパスワードを入力してください。");
+    if (tab === "student" && !isUniversityEmail(email)) {
+      return fail("大学発行のメールアドレスを入力してください。社内の方は「運営」を選べます。");
     }
-    // ログインでは長さを検証しない。正否はサーバー（Supabase Auth）が実際の
-    // パスワードと照合して決めるためクライアント側の長さチェックに意味が無く、
-    // むしろ登録時の規則を引き上げたあと、古い規則で登録した利用者が正しい
-    // パスワードなのに弾かれて締め出される事故だけを生む。
-
-    const { error } = await supabase.auth.signInWithPassword({
-      email: trimmedEmail,
-      password: trimmedPassword,
-    });
-    if (error) {
-      console.error("Login Error:", error);
-      return { success: false, error: error.message ?? "ログインに失敗しました。" };
-    }
-    return { success: true };
-  };
-
-  const handleStudentSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-
-    const email = normalizeEmail(acEmail);
-    if (!isAllowedUniversityDomainFromEmail(email)) {
-      setErrorMessage(UNIVERSITY_DOMAIN_ERROR);
-      toast.error(UNIVERSITY_DOMAIN_ERROR);
-      return;
-    }
-
-    setIsLoading(true);
+    locked.current = true;
+    setBusy(true);
     try {
-      const result = await signIn(acEmail, password);
-      if (result.success) {
-        // claim ページから来ていれば、そこへ戻す
-        try {
-          const back = sessionStorage.getItem(CLAIM_RETURN_KEY);
-          if (back) {
-            sessionStorage.removeItem(CLAIM_RETURN_KEY);
-            router.replace(back);
-            return;
-          }
-        } catch {
-          // 参照できなくても通常のフローに落ちるだけ
-        }
-        router.push("/mypage");
+      // Legacy accounts can have shorter passwords. Do not impose registration rules here.
+      const result = await supabase.auth.signInWithPassword({ email, password });
+      const user = result.data?.user;
+      if (result.error || !user) {
+        if (result.error?.code === "email_not_confirmed") return fail("確認メールのリンクを開いてからログインしてください。");
+        if (result.error?.code === "over_request_rate_limit") return fail("しばらく待ってから、もう一度お試しください。");
+        return fail("ログインできません。入力内容を確認するか、下のリンクからパスワードを設定してください。");
+      }
+
+      if (tab === "student") {
+        const back = consumeClaim();
+        if (back) router.replace(back);
+        else router.push("/mypage");
         return;
       }
-      const msg = result.error ?? "ログインに失敗しました。";
-      setErrorMessage(msg);
-      toast.error(msg);
-    } catch (err) {
-      console.error("Login Error:", err);
-      const msg =
-        err instanceof Error ? err.message : "予期しないエラーが発生しました。";
-      setErrorMessage(msg);
-      toast.error(msg);
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
-  const handleCompanySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-    setIsLoading(true);
-    try {
-      const result = await signIn(companyEmail, companyPassword);
-      if (result.success) {
-        router.push("/companydashboard");
-        return;
-      }
-      const msg = result.error ?? "ログインに失敗しました。";
-      setErrorMessage(msg);
-      toast.error(msg);
-    } catch (err) {
-      console.error("Login Error:", err);
-      const msg =
-        err instanceof Error ? err.message : "予期しないエラーが発生しました。";
-      setErrorMessage(msg);
-      toast.error(msg);
+      // Staff may previously have used the company form. Do not send them to the corporate dashboard.
+      const role = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
+      if (role.error) setSignedIn("retry");
+      else if (role.data?.role === "admin") setSignedIn("admin");
+      else if (tab === "operator") setSignedIn("member");
+      else router.push("/companydashboard");
+    } catch {
+      fail("接続できませんでした。通信状態を確認して、もう一度お試しください。");
     } finally {
-      setIsLoading(false);
+      locked.current = false;
+      setBusy(false);
     }
-  };
+  }
+
+  if (signedIn) {
+    return (
+      <AccountPanel heading="ログインしました">
+        <div className="space-y-5">
+          {signedIn === "admin" ? <AdminEntry /> : (
+            <p role="status" className="leading-6">
+              {signedIn === "member" ? "このアカウントには運営管理者の権限がありません。" : "権限を確認できませんでした。マイページで再度ご確認ください。"}
+            </p>
+          )}
+          <Link href="/mypage" className={linkStyle}>マイページへ</Link>
+          {tab === "company" && <Link href="/companydashboard" className={"block " + linkStyle}>企業ページへ</Link>}
+          <button type="button" className="block hover:underline" onClick={() => setSignedIn(null)}>別のアカウントでログイン</button>
+        </div>
+      </AccountPanel>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-mist flex items-center justify-center p-4">
-      <div className="w-full max-w-[420px] bg-paper border border-rule shadow-sm">
-        <div className="p-8">
-          <div className="text-center mb-8">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-2 text-ink font-numeric font-bold text-xl tracking-tight"
-            >
-              <Repeat className="w-6 h-6" aria-hidden="true" />
-              ProofLoop
-            </Link>
-            <p className="text-graphite text-sm mt-2">ログイン</p>
-          </div>
-
-          <div className="flex border-b border-rule mb-8">
-            <button
-              type="button"
-              onClick={() => setTab("student")}
-              className={`flex-1 py-3 text-center text-sm font-bold transition-colors ${
-                tab === "student"
-                  ? "text-ink border-b-2 border-ink"
-                  : "text-graphite hover:text-ink"
-              }`}
-            >
-              学生・団体の方
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("company")}
-              className={`flex-1 py-3 text-center text-sm font-bold transition-colors ${
-                tab === "company"
-                  ? "text-ink border-b-2 border-ink"
-                  : "text-graphite hover:text-ink"
-              }`}
-            >
-              企業の方
-            </button>
-          </div>
-
-          {tab === "student" && (
-            <form className="space-y-6" onSubmit={handleStudentSubmit}>
-              <div className="space-y-5">
-                <div>
-                  <label
-                    htmlFor="student-email"
-                    className="block text-ink font-bold text-sm mb-2"
-                  >
-                    大学のメールアドレス（.ac.jp）でログイン
-                  </label>
-                  <Input
-                    id="student-email"
-                    type="email"
-                    value={acEmail}
-                    onChange={(e) => setAcEmail(e.target.value)}
-                    placeholder="xxx@xxx.ac.jp"
-                    className="w-full"
-                    disabled={isLoading}
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="student-password"
-                    className="block text-ink font-bold text-sm mb-2"
-                  >
-                    パスワード
-                  </label>
-                  <input
-                    id="student-password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="パスワードを入力"
-                    disabled={isLoading}
-                    className="w-full border border-rule focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-ink text-graphite bg-paper placeholder-graphite/50 rounded-none px-3 py-2"
-                  />
-                </div>
-              </div>
-              {errorMessage && tab === "student" && (
-                <p className="text-sm text-seal" role="alert">
-                  {errorMessage}
-                </p>
-              )}
-              <Button
-                type="submit"
-                variant="primary"
-                className="w-full"
-                disabled={isLoading}
-              >
-                {isLoading ? "処理中..." : "ログイン"}
-              </Button>
-              <p className="text-center text-sm text-graphite mt-4">
-                アカウントをお持ちでない方
-                <Link href="/signup" className="text-ink font-bold hover:underline ml-1">
-                  はこちら
-                </Link>
-              </p>
-            </form>
-          )}
-
-          {tab === "company" && (
-            <form className="space-y-5" onSubmit={handleCompanySubmit}>
-              <div>
-                <label className="block text-ink font-bold text-sm mb-2">
-                  法人メールアドレス
-                </label>
-                <Input
-                  type="email"
-                  value={companyEmail}
-                  onChange={(e) => setCompanyEmail(e.target.value)}
-                  placeholder="メールアドレスを入力"
-                  disabled={isLoading}
-                />
-              </div>
-              <div>
-                <label className="block text-ink font-bold text-sm mb-2">
-                  パスワード
-                </label>
-                <Input
-                  type="password"
-                  value={companyPassword}
-                  onChange={(e) => setCompanyPassword(e.target.value)}
-                  placeholder="パスワードを入力"
-                  disabled={isLoading}
-                />
-              </div>
-              <div className="text-right">
-                <Link
-                  href="#"
-                  className="text-sm text-graphite hover:text-ink hover:underline"
-                >
-                  パスワードを忘れた場合
-                </Link>
-              </div>
-              {errorMessage && tab === "company" && (
-                <p className="text-sm text-seal" role="alert">
-                  {errorMessage}
-                </p>
-              )}
-              <Button
-                type="submit"
-                variant="primary"
-                className="w-full"
-                disabled={isLoading}
-              >
-                {isLoading ? "処理中..." : "ログイン"}
-              </Button>
-            </form>
-          )}
-        </div>
+    <AccountPanel heading="ログイン">
+      <div className="flex border-b border-rule mb-5" role="group" aria-label="ログイン区分">
+        {(Object.keys(tabs) as LoginTab[]).map((key) => (
+          <button key={key} type="button" aria-pressed={tab === key}
+            onClick={() => changeTab(key)} disabled={busy}
+            className={"flex-1 py-3 text-center font-bold " + (tab === key ? "text-ink border-b-2 border-ink" : "hover:text-ink")}>
+            {tabs[key]}
+          </button>
+        ))}
       </div>
-    </div>
+      {tab === "operator" && (
+        <div className="mb-6 p-4 bg-mist leading-6">
+          <p className="font-bold text-ink">招待メールを開いた方へ</p>
+          <p className="mb-2">初回は招待されたメールアドレスでパスワードを設定してください。</p>
+          <Link className={linkStyle} href="/account/password">初回パスワードを設定する</Link>
+        </div>
+      )}
+      <form key={tab} onSubmit={submit} className="space-y-5">
+        <div>
+          <label htmlFor={tab + "-email"} className={labelStyle}>{labels[tab]}</label>
+          <Input id={tab + "-email"} name="email" type="email" required autoComplete="username" autoCapitalize="none"
+            disabled={busy} placeholder={tab === "student" ? "xxx@xxx.ac.jp" : "メールアドレスを入力"} />
+        </div>
+        <div>
+          <label htmlFor={tab + "-password"} className={labelStyle}>パスワード</label>
+          <Input id={tab + "-password"} name="password" type="password" required autoComplete="current-password"
+            disabled={busy} placeholder="パスワードを入力" />
+        </div>
+        {error && <p className="text-seal" role="alert">{error}</p>}
+        <Button type="submit" variant="primary" className="w-full" disabled={busy}>
+          {busy ? "確認しています…" : "ログイン"}
+        </Button>
+      </form>
+      <div className="text-center space-y-4 mt-5">
+        <Link className={linkStyle} href="/account/password?reset=1">パスワードを忘れた方・未設定の方</Link>
+        {tab === "student" && <p>アカウントをお持ちでない方は <Link href="/signup" className={linkStyle}>新規登録</Link></p>}
+      </div>
+    </AccountPanel>
   );
 }

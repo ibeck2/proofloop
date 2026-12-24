@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MYPAGE_NAV_LINKS } from "./MypageSidebar";
@@ -13,11 +14,16 @@ function tabClassFor(pathname: string | null, path: string, exact?: boolean): st
 
 export default function MypageMobileTabs() {
   const pathname = usePathname();
+  const nav = useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const current = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    if(current && nav.current?.parentElement)nav.current.parentElement.scrollLeft=Math.max(0,current.offsetLeft-16);
+  },[pathname]);
   return (
     <div className="lg:hidden shrink-0 bg-paper border-b border-rule overflow-x-auto">
-      <nav className="flex w-max min-w-full px-2">
+      <nav ref={nav} aria-label="マイページ" className="relative flex w-max min-w-full px-2">
         {MYPAGE_NAV_LINKS.map(({ href, label, Icon, exact }) => (
-          <Link key={href} href={href} className={tabClassFor(pathname, href, exact)}>
+          <Link key={href} href={href} aria-current={pathname===href?"page":undefined} className={tabClassFor(pathname, href, exact)}>
             <Icon className="w-4 h-4" aria-hidden="true" />
             {label}
           </Link>
