@@ -1,13 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Download } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { useFinanceData } from "./useFinanceData";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
-import type { FinanceBudget, FinanceCategory, FinancePeriod, FinanceProject, FinanceTransaction } from "@/lib/finance/types";
 import { aggregateByCategory, summarize, buildLedgerRows, type CategoryAggregate } from "@/lib/finance/aggregate";
 import { buildFinanceWorkbookBlob, reportFileName, type FinanceReportData } from "@/lib/finance/xlsx";
 
@@ -15,36 +14,8 @@ function yen(n: number): string { return `¥${n.toLocaleString("ja-JP")}`; }
 
 export default function FinanceReportContent() {
   const { loading: ctxLoading, activeOrgId: orgId, activeOrgName: orgName, isReady, hasNoMemberships } = useClubOrganization();
-  const [period, setPeriod] = useState<FinancePeriod | null>(null);
-  const [categories, setCategories] = useState<FinanceCategory[]>([]);
-  const [projects, setProjects] = useState<FinanceProject[]>([]);
-  const [txns, setTxns] = useState<FinanceTransaction[]>([]);
-  const [budgets, setBudgets] = useState<FinanceBudget[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { period, categories, projects, txns, budgets, loading, failed, warning } = useFinanceData(orgId, "report");
   const [exporting, setExporting] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!orgId) return;
-    setLoading(true);
-    const { data: periods } = await supabase.from("finance_periods")
-      .select("*").eq("organization_id", orgId).order("starts_on", { ascending: false });
-    const p = (periods?.[0] as FinancePeriod) ?? null;
-    setPeriod(p);
-    const { data: cats } = await supabase.from("finance_categories")
-      .select("*").eq("organization_id", orgId).order("sort_order", { ascending: true });
-    setCategories((cats as FinanceCategory[]) ?? []);
-    const { data: projs } = await supabase.from("finance_projects").select("*").eq("organization_id", orgId);
-    setProjects((projs as FinanceProject[]) ?? []);
-    if (p) {
-      const { data: tx } = await supabase.from("finance_transactions").select("*").eq("organization_id", orgId).eq("period_id", p.id);
-      setTxns((tx as FinanceTransaction[]) ?? []);
-      const { data: bd } = await supabase.from("finance_budgets").select("*").eq("organization_id", orgId).eq("period_id", p.id);
-      setBudgets((bd as FinanceBudget[]) ?? []);
-    }
-    setLoading(false);
-  }, [orgId]);
-
-  useEffect(() => { if (orgId) load(); }, [orgId, load]);
 
   const agg = useMemo(() => aggregateByCategory(categories, txns, budgets), [categories, txns, budgets]);
   const income = agg.filter((a) => a.kind === "income");
@@ -82,6 +53,7 @@ export default function FinanceReportContent() {
     return <div className="p-6 md:p-10"><div className="rounded-lg border border-rule bg-mist p-6 text-center text-graphite">会計データがありません。</div></div>;
   }
   if (loading) return <div className="p-6 md:p-10"><p className="text-graphite/70 py-20 text-center">読み込み中...</p></div>;
+  if (failed && !period) return warning;
   if (!period || !summary) {
     return <div className="p-6 md:p-10"><div className="rounded-lg border border-rule bg-mist p-6 text-center text-graphite">会計データがありません。</div></div>;
   }
@@ -120,13 +92,14 @@ export default function FinanceReportContent() {
 
   return (
     <div className="p-6 md:p-10">
+      {warning}
       <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-ink font-mincho">集計・レポート</h1>
           <p className="text-graphite text-sm mt-1">{orgName}・{period.name}</p>
           <Link href={`/club/finance?orgId=${orgId}`} className="text-sm text-ink underline">← 出納帳に戻る</Link>
         </div>
-        <Button variant="primary" onClick={handleExport} disabled={exporting} className="inline-flex items-center gap-2">
+        <Button variant="primary" onClick={handleExport} disabled={exporting || failed} className="inline-flex items-center gap-2">
           <Download className="w-5 h-5" aria-hidden="true" />{exporting ? "生成中..." : "Excelで出力"}
         </Button>
       </div>

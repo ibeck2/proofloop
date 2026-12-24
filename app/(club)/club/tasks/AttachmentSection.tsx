@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Paperclip, Trash2, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
@@ -11,19 +11,22 @@ type Props = {
   taskId: string;
   organizationId: string;
   readOnly?: boolean;
+  refreshVersion?: number;
 };
 
 export default function AttachmentSection({
   taskId,
   organizationId,
   readOnly = false,
+  refreshVersion = 0,
 }: Props) {
   const [items, setItems] = useState<AttachmentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
 
+  const request = useRef(0);
   const load = useCallback(async () => {
-    setLoading(true);
+    const current = ++request.current;
     const { data, error } = await supabase
       .from("task_attachments")
       .select(
@@ -31,6 +34,7 @@ export default function AttachmentSection({
       )
       .eq("task_id", taskId)
       .order("created_at", { ascending: false });
+    if (current !== request.current) return;
     setLoading(false);
     if (error) {
       console.error("attachments fetch error:", error);
@@ -42,12 +46,12 @@ export default function AttachmentSection({
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshVersion]);
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (!file || uploading || readOnly) return;
     setUploading(true);
     const path = `${organizationId}/${taskId}/${Date.now()}_${file.name}`;
     const { error: upErr } = await supabase.storage
@@ -93,6 +97,7 @@ export default function AttachmentSection({
   };
 
   const handleDelete = async (item: AttachmentRow) => {
+    if (readOnly) return;
     // .select("id")で実際に削除された行を確認する。RLSが対象行を除外した
     // 場合（例：親タスクがアーカイブ済み）、PostgRESTのDELETEはエラーを
     // 返さず0行成功として扱うため、この確認をしないとDB行は残ったまま
@@ -100,6 +105,7 @@ export default function AttachmentSection({
     const { data, error } = await supabase
       .from("task_attachments")
       .delete()
+      .eq("task_id", taskId)
       .eq("id", item.id)
       .select("id");
     if (error) {

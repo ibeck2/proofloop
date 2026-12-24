@@ -22,7 +22,7 @@ export type TxnSubmit = {
 };
 
 export default function TransactionModal({
-  open, editing, categories, projects, defaultReceiptNo, defaultFee, saving, onClose, onSubmit,
+  open, editing, categories, projects, defaultReceiptNo, defaultFee, saving, stale, syncFailed, onRetry, onClose, onSubmit,
 }: {
   open: boolean;
   editing: FinanceTransaction | null;
@@ -32,6 +32,9 @@ export default function TransactionModal({
   /** 編集対象に紐づく既存の手数料額（0 なら手数料なし）。編集時に手数料欄へ初期表示する。 */
   defaultFee: number;
   saving: boolean;
+  stale: boolean;
+  syncFailed: boolean;
+  onRetry: () => void;
   onClose: () => void;
   onSubmit: (payload: TxnSubmit) => void;
 }) {
@@ -66,7 +69,7 @@ export default function TransactionModal({
 
   if (!open) return null;
 
-  const cats = categories.filter((c) => c.kind === form.kind && !c.is_archived);
+  const cats = categories.filter((c) => c.kind === form.kind && (!c.is_archived || c.id === editing?.category_id));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
@@ -80,7 +83,10 @@ export default function TransactionModal({
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
-        <form className="p-5 space-y-4" onSubmit={(e) => { e.preventDefault(); onSubmit({ values: form, file }); }}>
+        {stale && <p className="mx-5 mt-4 text-sm text-seal" role="alert">他の担当者が取引または手数料を変更したか、期間が切り替わりました。入力内容を控えてから閉じ、最新の内容を確認してください。</p>}
+        {syncFailed && <p className="mx-5 mt-4 text-sm text-seal" role="alert">同期に失敗しました。<button type="button" className="underline" onClick={onRetry}>再読込</button></p>}
+        <form className="p-5" onSubmit={(e) => { e.preventDefault(); onSubmit({ values: form, file }); }}>
+          <fieldset disabled={saving} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <button type="button"
               className={`py-2 rounded-lg border text-sm font-bold ${form.kind === "expense" ? "border-ink bg-ink text-paper" : "border-rule bg-paper text-graphite"}`}
@@ -110,7 +116,7 @@ export default function TransactionModal({
               onChange={(e) => setForm((f) => ({ ...f, project_id: e.target.value }))}
               className="w-full border border-rule rounded-lg px-3 py-2 text-sm bg-paper text-ink">
               <option value="">なし</option>
-              {projects.filter((p) => !p.is_archived).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {projects.filter((p) => !p.is_archived || p.id === editing?.project_id).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </div>
           <div>
@@ -142,9 +148,10 @@ export default function TransactionModal({
                 className="w-full text-sm text-graphite" />
             </div>
           </div>
-          <div className="flex justify-end gap-2 pt-2">
+          </fieldset>
+          <div className="flex justify-end gap-2 pt-4">
             <Button type="button" variant="outlineMuted" onClick={onClose} disabled={saving}>キャンセル</Button>
-            <Button type="submit" variant="primary" disabled={saving}>{saving ? "保存中..." : "保存"}</Button>
+            <Button type="submit" variant="primary" disabled={saving || stale || syncFailed}>{saving ? "保存中..." : "保存"}</Button>
           </div>
         </form>
       </div>

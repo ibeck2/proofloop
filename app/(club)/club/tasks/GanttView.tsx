@@ -19,6 +19,7 @@ type Props = {
   normalizeStatus: (s: string | null | undefined) => TaskStatus;
   onDateRangeChange: (taskId: string, range: DateRange, edge: DragEdge) => void;
   isDragDisabled?: boolean;
+  onDragChange?: (active: boolean) => void;
 };
 
 const DAY_WIDTH = 28;
@@ -48,6 +49,7 @@ export default function GanttView({
   normalizeStatus,
   onDateRangeChange,
   isDragDisabled = false,
+  onDragChange,
 }: Props) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [previewRanges, setPreviewRanges] = useState<
@@ -80,6 +82,7 @@ export default function GanttView({
       if (isDragDisabled || drag) return;
       e.stopPropagation();
       e.currentTarget.setPointerCapture(e.pointerId);
+      onDragChange?.(true);
       setDrag({
         taskId,
         edge,
@@ -88,7 +91,7 @@ export default function GanttView({
         originalRange: range,
       });
     },
-    [isDragDisabled, drag]
+    [isDragDisabled, drag, onDragChange]
   );
 
   const handlePointerMove = useCallback(
@@ -108,12 +111,13 @@ export default function GanttView({
 
   const clearDrag = useCallback((taskId: string) => {
     setDrag(null);
+    onDragChange?.(false);
     setPreviewRanges((prev) => {
       const next = { ...prev };
       delete next[taskId];
       return next;
     });
-  }, []);
+  }, [onDragChange]);
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {

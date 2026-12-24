@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useClubSync } from "@/lib/clubSync";
+import Reservations from "./Reservations";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -16,6 +18,7 @@ type EventRow = {
   location: string | null;
   description: string | null;
   created_at: string;
+  pl_revision: number;
 };
 
 export default function ClubEventsPage() {
@@ -36,9 +39,12 @@ export default function ClubEventsPage() {
 }
 
 function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
-  const { activeOrgName, withOrgQuery } = useClubOrganization();
+  const { activeOrgName, withOrgQuery, access } = useClubOrganization();
   const router = useRouter();
   const version = useRef(0);
+  const editingVersion=useRef(0);
+  const focus=useSearchParams().get("event");
+  const manage=!!access?.posts;
   const [listState,setListState] = useState<"loading" | "error" | "ready">("loading");
   const [deleteError,setDeleteError] = useState(false);
   const [events, setEvents] = useState<EventRow[]>([]);
@@ -72,11 +78,11 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
 
   const loadEvents = useCallback(async () => {
     const request = ++version.current;
-    setListState("loading");
+    setListState(prev=>prev==="ready"?prev:"loading");
     try {
       const { data, error } = await supabase
         .from("events")
-        .select("id, organization_id, title, event_date, location, description, created_at")
+        .select("id, organization_id, title, event_date, location, description, created_at, pl_revision")
         .eq("organization_id", orgId)
         .order("event_date", { ascending: true });
       if (request !== version.current) return;
@@ -93,6 +99,7 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
     return () => { version.current++; };
   }, [loadEvents]);
 
+  useClubSync(orgId,"events",loadEvents);
   const resetForm = () => {
     setTitle("");
     setEventDate("");
@@ -104,6 +111,7 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
   };
 
   const startEdit = (ev: EventRow) => {
+    editingVersion.current=ev.pl_revision;
     setEditingEventId(ev.id);
     setTitle(ev.title ?? "");
     setEventDate(isoToLocalDatetime(ev.event_date));
@@ -133,9 +141,9 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
         const { data, error } = await supabase
           .from("events")
           .update(payload)
-          .eq("id", editingEventId).eq("organization_id", orgId)
+          .eq("pl_revision",editingVersion.current).eq("id", editingEventId).eq("organization_id", orgId)
           .select("id").maybeSingle();
-        if (error || !data) throw new Error("イベントの更新を確認できませんでした。");
+        if (error || !data) throw new Error("他の担当者による変更・削除、または権限変更のため保存できません。入力内容は保持しています。一覧から最新の内容をご確認ください。");
         resetForm();
         loadEvents();
       } else {
@@ -158,12 +166,13 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
 
   const handleDelete = async (id: string) => {
     if (submitting || deletingId) return;
-    if (!confirm("このイベントを削除してもよろしいですか？")) return;
+    const rev=events.find(row=>row.id===id)?.pl_revision;
+    if(!rev || !confirm("このイベントと参加予約を削除してもよろしいですか？")) return;
     setDeleteError(false);
     setDeletingId(id);
     try {
       const { data, error } = await supabase.from("events").delete()
-        .eq("id", id).eq("organization_id", orgId).select("id").maybeSingle();
+        .eq("pl_revision",rev).eq("id", id).eq("organization_id", orgId).select("id").maybeSingle();
       if (error || !data) throw new Error("削除を確認できませんでした");
       if (editingEventId === id) resetForm();
       loadEvents();
@@ -188,9 +197,9 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
   return (
     <div className="p-6 lg:p-10 max-w-4xl">
       <h2 className="text-2xl font-bold text-ink font-mincho mb-2">イベント管理</h2>
-      <p className="text-graphite/70 text-sm mb-6">{activeOrgName || "団体"}のイベントを作成・管理できます。</p>
+      <p className="text-graphite/70 text-sm mb-6">{activeOrgName || "団体"}{manage?"のイベントと参加者を管理します。作成したイベントはサイトにも掲載されます。":"のイベントに参加できます。"}</p>
 
-      {!showForm ? (
+      {manage && !focus && (!showForm ? (
         <Button
           variant="primary"
           size="sm"
@@ -290,20 +299,20 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
             </div>
           </form>
         </div>
-      )}
-
+      ))}
+      {focus && <Link className="underline text-sm block mb-4" href={withOrgQuery("/club/events")}>すべてのイベントを表示</Link>}
       <div>
-        <h3 className="text-lg font-bold text-ink mb-4">登録済みイベント</h3>
+        <h3 className="text-lg font-bold text-ink mb-4">{focus?"団体メンバー用の参加予約":"登録済みイベント"}</h3>
         {deleteError && <p role="alert" className="text-seal mb-3">削除を確認できませんでした。<button type="button" className="underline" onClick={()=>{setDeleteError(false);void loadEvents();}}>一覧を再読み込み</button></p>}
         {listState === "loading" ? <p role="status">読み込み中...</p> : listState === "error"
           ? <p role="alert">イベントを取得できませんでした。<button className="underline" type="button" onClick={()=>void loadEvents()}>再読み込み</button></p>
-          : events.length === 0 ? (
+          : !events.some(e=>!focus || e.id===focus) ? (
           <p className="text-graphite/70 py-8 text-center border border-dashed border-rule rounded-lg">
-            イベントはまだ登録されていません。
+            {focus?"対象のイベントが見つかりません。":"イベントはまだ登録されていません。"}
           </p>
         ) : (
           <div className="space-y-4">
-            {events.map((ev) => (
+            {events.filter(e=>!focus || e.id===focus).map((ev) => (
               <article
                 key={ev.id}
                 className="flex flex-col sm:flex-row sm:items-center gap-4 p-5 rounded-lg border border-rule bg-paper hover:border-ink/30 transition-colors"
@@ -325,8 +334,9 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
                   {ev.description && (
                     <p className="text-graphite/70 text-sm mt-2 line-clamp-2">{ev.description}</p>
                   )}
+                  <Reservations event={ev} focused={!!focus} />
                 </div>
-                <div className="flex flex-shrink-0 items-center gap-2">
+                {manage && !focus && <div className="flex flex-shrink-0 items-center gap-2">
                   <button
                     type="button"
                     disabled={submitting || !!deletingId} onClick={() => startEdit(ev)}
@@ -346,7 +356,7 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
                     {deletingId === ev.id ? "削除中..." : "削除"}
                   </button>
-                </div>
+                </div>}
               </article>
             ))}
           </div>

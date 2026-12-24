@@ -19,6 +19,7 @@ import {
   ChartGantt,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useClubSync } from "@/lib/clubSync";
 import { toast } from "sonner";
 import { Button, Input, Textarea } from "@/components/ui";
 import type { TaskRow, TaskStatus } from "@/lib/types/task";
@@ -183,12 +184,40 @@ export default function ClubTasksPage() {
     });
   }, []);
 
+  // 編集フォームとその基準版は、一覧の再取得と独立させる。
+  // ドラッグ中と保存中は反映を保留し、終了時に一度だけ最新状態を取り直す。
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const pending = useRef({ dragging: false, writes: new Set<string>(), refresh: false });
+  const reads = useRef({ tasks: 0, counts: 0, members: 0, labels: 0 });
+  const currentView = useRef(archiveView);
+  const deferRefresh = useCallback(() => {
+    const p = pending.current;
+    if (!p.dragging && !p.writes.size) return false;
+    p.refresh = true;
+    return true;
+  }, []);
+  const refresh = useCallback(() => {
+    if (deferRefresh()) return;
+    pending.current.refresh = false;
+    setRefreshVersion(v => v + 1);
+  }, [deferRefresh]);
+  useClubSync(orgId, "tasks", refresh);
+  const onDragChange = useCallback((active: boolean) => {
+    pending.current.dragging = active;
+    if (!active && pending.current.refresh) refresh();
+  }, [refresh]);
+  useEffect(() => {
+    currentView.current = archiveView;
+    onDragChange(false);
+  }, [view, archiveView, onDragChange]);
+
   const loadTasks = useCallback(async () => {
-    if (!orgId) return;
+    if (!orgId || currentView.current !== archiveView || deferRefresh()) return;
+    const request = ++reads.current.tasks;
     let query = supabase
       .from("tasks")
       .select(
-        "id, organization_id, title, description, status, priority, assignee_id, reviewer_id, created_by, category, due_date, start_date, created_at, recurrence_rule, archived_at, archive_label"
+        "id, organization_id, title, description, status, priority, assignee_id, reviewer_id, created_by, category, due_date, start_date, created_at, recurrence_rule, archived_at, archive_label, pl_revision"
       )
       .eq("organization_id", orgId);
     if (archiveView.type === "current") {
@@ -197,22 +226,24 @@ export default function ClubTasksPage() {
       query = query.eq("archive_label", archiveView.label);
     }
     const { data, error } = await query;
+    if (request !== reads.current.tasks || currentView.current !== archiveView || deferRefresh()) return;
 
     if (error) {
       console.error("tasks fetch error:", error);
       toast.error("タスクの読み込みに失敗しました");
-      setTasks([]);
       return;
     }
     setTasks((data as TaskRow[]) ?? []);
-  }, [orgId, archiveView]);
+  }, [orgId, archiveView, deferRefresh]);
 
   const loadArchiveLabels = useCallback(async () => {
     if (!orgId) return;
+    const request = ++reads.current.labels;
     const { data, error } = await supabase.rpc(
       "list_organization_archive_labels",
       { p_organization_id: orgId }
     );
+    if (request !== reads.current.labels || deferRefresh()) return;
     if (error) {
       console.error("archive labels fetch error:", error);
       return;
@@ -222,14 +253,16 @@ export default function ClubTasksPage() {
         data as Array<{ archive_label: string; latest_archived_at: string }>
       ).map((row) => row.archive_label)
     );
-  }, [orgId]);
+  }, [orgId, deferRefresh]);
 
   const loadMembers = useCallback(async () => {
     if (!orgId) return;
+    const request = ++reads.current.members;
     const { data: memData, error: memErr } = await supabase
       .from("organization_members")
       .select("user_id, title")
       .eq("organization_id", orgId);
+    if (request !== reads.current.members || deferRefresh()) return;
     if (memErr || !memData) {
       console.error("members fetch error:", memErr);
       setMembers([]);
@@ -248,6 +281,7 @@ export default function ClubTasksPage() {
       .from("profiles")
       .select("id, full_name, display_name, email")
       .in("id", ids);
+    if (request !== reads.current.members || deferRefresh()) return;
     if (profErr || !profData) {
       console.error("profiles fetch error:", profErr);
       setMembers([]);
@@ -268,10 +302,11 @@ export default function ClubTasksPage() {
         email: p.email?.trim() || null,
       }))
     );
-  }, [orgId]);
+  }, [orgId, deferRefresh]);
 
   const loadChecklistCounts = useCallback(async () => {
-    if (!orgId) return;
+    if (!orgId || currentView.current !== archiveView) return;
+    const request = ++reads.current.counts;
     let query = supabase
       .from("task_checklist_items")
       .select("task_id, is_done, tasks!inner(archived_at, archive_label)")
@@ -281,6 +316,7 @@ export default function ClubTasksPage() {
         ? query.is("tasks.archived_at", null)
         : query.eq("tasks.archive_label", archiveView.label);
     const { data, error } = await query;
+    if (request !== reads.current.counts || currentView.current !== archiveView || deferRefresh()) return;
     if (error) {
       console.error("checklist counts fetch error:", error);
       return;
@@ -293,30 +329,32 @@ export default function ClubTasksPage() {
       counts[row.task_id] = c;
     }
     setChecklistCountByTaskId(counts);
-  }, [orgId, archiveView]);
+  }, [orgId, archiveView, deferRefresh]);
 
   useEffect(() => {
     if (orgId) {
       loadMembers();
     }
-  }, [orgId, loadMembers]);
+  }, [orgId, loadMembers, refreshVersion]);
 
   useEffect(() => {
     if (orgId) {
       loadTasks();
       loadChecklistCounts();
     }
-  }, [orgId, loadTasks, loadChecklistCounts]);
+  }, [orgId, loadTasks, loadChecklistCounts, refreshVersion]);
 
   useEffect(() => {
     if (orgId) {
       loadArchiveLabels();
     }
-  }, [orgId, loadArchiveLabels]);
+  }, [orgId, loadArchiveLabels, refreshVersion]);
 
   useEffect(() => {
     setCategoryFilter("");
-  }, [archiveView]);
+    setTasks([]);
+    setChecklistCountByTaskId({});
+  }, [archiveView, orgId]);
 
   const memberNameById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -501,6 +539,60 @@ export default function ClubTasksPage() {
     [loadTasks, loadChecklistCounts]
   );
 
+  // 更新件数が0のときも成功扱いにしない。通知と次回分の作成は確定後のみ。
+  const updateTask = useCallback(async (
+    task: TaskRow,
+    patch: Partial<TaskRow>,
+    optimistic: boolean,
+  ) => {
+    if (!orgId || orgId !== task.organization_id || task.archived_at ||
+        !task.pl_revision || currentView.current.type !== "current") {
+      toast.error("タスクの状態を確認できません。再読み込みしてください。");
+      refresh();
+      return false;
+    }
+    const { writes } = pending.current;
+    if (writes.has(task.id)) {
+      toast.error("このタスクは保存中です。保存後にもう一度お試しください。");
+      return false;
+    }
+    writes.add(task.id);
+    // 別タスクの更新を巻き戻さないよう、同じ版の対象行だけを置き換える。
+    const replace = (value: TaskRow) => setTasks(rows => rows.map(row =>
+      row.id === task.id && row.pl_revision === task.pl_revision ? value : row
+    ));
+    if (optimistic) replace({ ...task, ...patch });
+    try {
+      const { data, error } = await supabase
+        .from("tasks")
+        .update(patch)
+        .eq("organization_id", orgId)
+        .eq("id", task.id)
+        .eq("pl_revision", task.pl_revision)
+        .is("archived_at", null)
+        .select("id, pl_revision")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        if (optimistic) replace(task);
+        toast.error("他の人の更新または権限変更により保存できませんでした。最新の状態をご確認ください。");
+        return false;
+      }
+      replace({ ...task, ...patch, pl_revision: data.pl_revision });
+      return true;
+    } catch (error) {
+      if (optimistic) replace(task);
+      console.error("task update failed", error);
+      toast.error("タスクの更新に失敗しました。変更は確定していません。");
+      return false;
+    } finally {
+      writes.delete(task.id);
+      // 確定前に開始した読込結果が後から戻っても上書きさせない。
+      ++reads.current.tasks;
+      refresh();
+    }
+  }, [orgId, refresh]);
+
   const handleDateRangeChange = useCallback(
     async (taskId: string, range: DateRange, edge: DragEdge) => {
       if (archiveView.type !== "current") return;
@@ -510,22 +602,10 @@ export default function ClubTasksPage() {
         edge === "start"
           ? { start_date: range.startDate }
           : { due_date: range.dueDate };
-      const prevTasks = tasks;
-      setTasks((prev) =>
-        prev.map((t) => (t.id === taskId ? { ...t, ...patch } : t))
-      );
-      const { error } = await supabase
-        .from("tasks")
-        .update(patch)
-        .eq("id", taskId);
-      if (error) {
-        setTasks(prevTasks);
-        toast.error("期間の変更に失敗しました");
-        return;
-      }
+      if (!await updateTask(task, patch, true)) return;
       toast.success("期間を変更しました");
     },
-    [tasks, archiveView]
+    [tasks, archiveView, updateTask]
   );
 
   const categoryOptions = useMemo(() => {
@@ -616,10 +696,13 @@ export default function ClubTasksPage() {
     };
   }, []);
 
+  const latestTask = editingTask ? tasks.find(t => t.id === editingTask.id) : null;
+  const conflict = !!editingTask && !isViewingArchiveHistory &&
+    (!latestTask || latestTask.pl_revision !== editingTask.pl_revision);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isViewingArchiveHistory) return;
-    if (!orgId) return;
+    if (isViewingArchiveHistory || saving || conflict || !orgId) return;
     const title = form.title.trim();
     if (!title) {
       toast.error("タイトルは必須です");
@@ -646,22 +729,19 @@ export default function ClubTasksPage() {
       };
 
       if (editingTask) {
-        const { error } = await supabase
-          .from("tasks")
-          .update({
-            title: payload.title,
-            description: payload.description,
-            status: payload.status,
-            priority: payload.priority,
-            due_date: payload.due_date,
-            start_date: payload.start_date,
-            assignee_id: payload.assignee_id,
-            reviewer_id: payload.reviewer_id,
-            category: payload.category,
-            recurrence_rule: payload.recurrence_rule,
-          })
-          .eq("id", editingTask.id);
-        if (error) throw error;
+        const updated = await updateTask(editingTask, {
+          title: payload.title,
+          description: payload.description,
+          status: payload.status,
+          priority: payload.priority,
+          due_date: payload.due_date,
+          start_date: payload.start_date,
+          assignee_id: payload.assignee_id,
+          reviewer_id: payload.reviewer_id,
+          category: payload.category,
+          recurrence_rule: payload.recurrence_rule,
+        }, false);
+        if (!updated) return;
         toast.success("タスクを更新しました");
 
         const prevReview = {
@@ -807,23 +887,7 @@ export default function ClubTasksPage() {
           ? resolveSwimlaneRowChange(swimlaneAxis, destDecoded.rowKey)
           : {};
 
-      const prevTasks = tasks;
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === draggableId ? { ...t, status: newStatus, ...rowChange } : t
-        )
-      );
-
-      const { error } = await supabase
-        .from("tasks")
-        .update({ status: newStatus, ...rowChange })
-        .eq("id", draggableId);
-
-      if (error) {
-        setTasks(prevTasks);
-        toast.error("移動に失敗しました");
-        return;
-      }
+      if (!await updateTask(task, { status: newStatus, ...rowChange }, true)) return;
 
       const prevReview = {
         status: normalizeStatus(task.status),
@@ -890,6 +954,7 @@ export default function ClubTasksPage() {
       swimlaneAxis,
       maybeGenerateRecurringTask,
       archiveView,
+      updateTask,
     ]
   );
 
@@ -1158,6 +1223,7 @@ export default function ClubTasksPage() {
           laneTitleById={LANE_TITLE_BY_ID}
           normalizeStatus={normalizeStatus}
           onDateRangeChange={handleDateRangeChange}
+          onDragChange={onDragChange}
           isDragDisabled={isViewingArchiveHistory}
         />
       ) : view === "calendar" ? (
@@ -1165,6 +1231,7 @@ export default function ClubTasksPage() {
           tasks={visibleTasks}
           onOpen={openEditModal}
           onDateRangeChange={handleDateRangeChange}
+          onDragChange={onDragChange}
           isDragDisabled={isViewingArchiveHistory}
         />
       ) : view === "table" ? (
@@ -1177,7 +1244,13 @@ export default function ClubTasksPage() {
         />
       ) : (
       <div className="overflow-x-auto pb-4 -mx-2">
-        <DragDropContext onDragEnd={handleDragEnd}>
+        <DragDropContext
+          onBeforeCapture={() => onDragChange(true)}
+          onDragEnd={(result) => {
+            void handleDragEnd(result);
+            onDragChange(false);
+          }}
+        >
           {swimlaneAxis === "flat" ? (
             <div className="flex gap-4 min-w-max px-2">
               {tasksByLane.map(({ lane, items }) => {
@@ -1301,6 +1374,28 @@ export default function ClubTasksPage() {
               </button>
             </div>
             <form onSubmit={handleSave} className="p-5 space-y-4">
+              {conflict && !saving && panelVisible && (
+                <div role="alert" className="rounded-lg border border-rule bg-mist p-3 text-sm">
+                  {latestTask ? (
+                    <>
+                      <p>編集中にタスクが更新されました。入力内容を残したまま保存を止めています。</p>
+                      <button
+                        type="button"
+                        className="mt-2 underline font-bold"
+                        onClick={() => {
+                          if (window.confirm("フォームの入力内容を破棄して最新版を読み込みますか？")) {
+                            openEditModal(latestTask);
+                          }
+                        }}
+                      >
+                        最新版を読み込む
+                      </button>
+                    </>
+                  ) : (
+                    <p>このタスクは削除、アーカイブ、または権限変更により更新できません。入力内容は閉じるまで保持されます。</p>
+                  )}
+                </div>
+              )}
               {editingTask && editingTask.created_by && (
                 <p className="text-xs text-graphite/70">
                   作成者：{memberNameById[editingTask.created_by] ?? "（元メンバー）"}
@@ -1499,19 +1594,22 @@ export default function ClubTasksPage() {
                 <>
                   <ChecklistSection
                     taskId={editingTask.id}
+                    refreshVersion={refreshVersion}
                     onCountChange={handleChecklistCountChange}
-                    readOnly={isViewingArchiveHistory}
+                    readOnly={isViewingArchiveHistory || conflict}
                   />
                   <AttachmentSection
                     taskId={editingTask.id}
+                    refreshVersion={refreshVersion}
                     organizationId={editingTask.organization_id}
-                    readOnly={isViewingArchiveHistory}
+                    readOnly={isViewingArchiveHistory || conflict}
                   />
                   <CommentSection
                     taskId={editingTask.id}
+                    refreshVersion={refreshVersion}
                     memberNameById={memberNameById}
                     onCommentAdded={handleCommentAdded}
-                    readOnly={isViewingArchiveHistory}
+                    readOnly={isViewingArchiveHistory || conflict}
                   />
                 </>
               ) : (
@@ -1529,7 +1627,7 @@ export default function ClubTasksPage() {
                   {isViewingArchiveHistory ? "閉じる" : "キャンセル"}
                 </Button>
                 {!isViewingArchiveHistory && (
-                  <Button type="submit" variant="primary" disabled={saving}>
+                  <Button type="submit" variant="primary" disabled={saving || conflict}>
                     {saving ? "保存中..." : "保存"}
                   </Button>
                 )}

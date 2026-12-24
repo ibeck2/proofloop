@@ -1,4 +1,4 @@
-export type OrganizationMemberRole = "owner" | "admin";
+export type OrganizationMemberRole = "owner" | "admin" | "member";
 
 export type OrganizationMemberPermissions = {
   can_edit_profile: boolean;

@@ -16,8 +16,9 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useClubSync } from "@/lib/clubSync";
 import { toast } from "sonner";
-import type { ApplicationWithProfile } from "@/lib/types/application";
+import type { ApplicationWithProfile as Applicant } from "@/lib/types/application";
 import { buildDragCardStyle } from "@/lib/tasks/dragCardStyle";
 import ChatRoom from "@/components/ChatRoom";
 import { Input, Button } from "@/components/ui";
@@ -84,6 +85,9 @@ type OrgRow = {
   step_target_rates: Record<string, number> | null;
 };
 
+type ApplicationWithProfile = Applicant & { pl_revision: number };
+type ApplicationChange = Pick<Applicant, "status" | "current_step"> | { priority: string };
+
 type LaneDef = { id: string; title: string };
 
 /** 「内定」「完了」「内定・完了」に完全一致または部分一致するステップ名か（システムデフォルト「内定・完了」レーンに統合するため） */
@@ -130,14 +134,19 @@ export default function ClubAtsPage() {
     hasNoMemberships,
     isReady,
     withOrgQuery,
+    access,
   } = useClubOrganization();
+  const canEditPlan = !!access?.profile;
 
   const [userId, setUserId] = useState<string | null>(null);
   const [selectionFlow, setSelectionFlow] = useState<SelectionFlowStep[]>([]);
   const [applications, setApplications] = useState<ApplicationWithProfile[]>([]);
   const [loading, setLoading] = useState(true);
-  const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [detailApp, setDetailApp] = useState<ApplicationWithProfile | null>(null);
+  const [updatingIds, setUpdatingIds] = useState<Set<string>>(new Set());
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const detailApp = applications.find(a => a.id === detailId);
+  const pending = useRef({ dragging: false, deferred: false, writes: new Set<string>() });
+  const readVersion = useRef(0);
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [manualName, setManualName] = useState("");
   const [manualUniversity, setManualUniversity] = useState("");
@@ -174,18 +183,29 @@ export default function ClubAtsPage() {
     }
   }, [orgId]);
 
+  // 選考の変更通知では応募データだけを反映し、入力中の目標数や手動追加フォームは維持する。
+  const deferLoad = useCallback(() => {
+    const p = pending.current;
+    if (!p.dragging && !p.writes.size) return false;
+    p.deferred = true;
+    return true;
+  }, []);
   const loadApplications = useCallback(async () => {
-    if (!orgId) return;
+    if (!orgId || deferLoad()) return;
+    pending.current.deferred = false;
+    const request = ++readVersion.current;
+    const outdated = () => request !== readVersion.current || deferLoad();
     const { data: appRows, error: appError } = await supabase
       .from("applications")
-      .select("id, user_id, organization_id, status, current_step, applicant_message, created_at, priority, manual_name, manual_university, source, is_chat_only")
+      .select("id, user_id, organization_id, status, current_step, applicant_message, created_at, priority, manual_name, manual_university, source, is_chat_only, pl_revision")
       .eq("organization_id", orgId)
       .neq("is_chat_only", true)
       .order("created_at", { ascending: false });
 
+    if (outdated()) return;
     if (appError) {
       console.error("applications fetch error:", appError);
-      setApplications([]);
+      toast.error("応募者の読み込みに失敗しました。");
       return;
     }
 
@@ -194,6 +214,7 @@ export default function ClubAtsPage() {
 
     if (userIds.length === 0) {
       setApplications(appList.map((a) => ({ ...a, profiles: null })));
+      setUnreadApplicationIds(new Set());
       return;
     }
 
@@ -201,6 +222,7 @@ export default function ClubAtsPage() {
       .from("profiles")
       .select("id, display_name, university, faculty, enrollment_year, email")
       .in("id", userIds);
+    if (outdated()) return;
 
     const profileMap = new Map<string, NonNullable<ApplicationWithProfile["profiles"]>>();
     for (const p of profileRows ?? []) {
@@ -222,12 +244,24 @@ export default function ClubAtsPage() {
         .in("application_id", appIds)
         .eq("is_from_club", false)
         .is("read_at", null);
+      if (outdated()) return;
       const ids = [...new Set((unreadRows ?? []).map((r: { application_id: string }) => r.application_id))];
       setUnreadApplicationIds(new Set(ids));
     } else {
       setUnreadApplicationIds(new Set());
     }
-  }, [orgId]);
+  }, [orgId, deferLoad]);
+
+  useClubSync(orgId, "applications", loadApplications);
+  // ChatRoomの既読更新・購読が親の再描画ごとに繰り返されないよう参照を固定する。
+  const onMarkedAsRead = useCallback((id: string) => {
+    setUnreadApplicationIds(prev => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -285,12 +319,12 @@ export default function ClubAtsPage() {
 
   const savePlannedHireCount = useCallback(
     async (value: number | "") => {
-      if (!orgId) return;
+      if (!orgId || !canEditPlan) return;
       const num = value === "" ? null : value;
       setSavingPlan(true);
       try {
-        const { error } = await supabase.from("organizations").update({ planned_hire_count: num }).eq("id", orgId);
-        if (error) throw error;
+        const { data, error } = await supabase.from("organizations").update({ planned_hire_count: num }).eq("id", orgId).select("id").maybeSingle();
+        if (error || !data) throw new Error("保存できませんでした。プロフィール編集権限をご確認ください。");
         setPlannedHireCount(value);
         toast.success("計画入会人数を保存しました");
       } catch (err) {
@@ -299,16 +333,16 @@ export default function ClubAtsPage() {
         setSavingPlan(false);
       }
     },
-    [orgId]
+    [orgId, canEditPlan]
   );
 
   const saveStepTargetRates = useCallback(
     async (rates: Record<string, number>) => {
-      if (!orgId) return;
+      if (!orgId || !canEditPlan) return;
       setSavingPlan(true);
       try {
-        const { error } = await supabase.from("organizations").update({ step_target_rates: rates }).eq("id", orgId);
-        if (error) throw error;
+        const { data, error } = await supabase.from("organizations").update({ step_target_rates: rates }).eq("id", orgId).select("id").maybeSingle();
+        if (error || !data) throw new Error("保存できませんでした。プロフィール編集権限をご確認ください。");
         setStepTargetRates(rates);
         toast.success("目標通過率を保存しました");
       } catch (err) {
@@ -317,7 +351,7 @@ export default function ClubAtsPage() {
         setSavingPlan(false);
       }
     },
-    [orgId]
+    [orgId, canEditPlan]
   );
 
   const appsByLane = lanes.map((lane) => ({
@@ -327,6 +361,7 @@ export default function ClubAtsPage() {
 
   const handleManualAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (manualSubmitting) return;
     if (!orgId || !manualName.trim()) {
       toast.error("氏名は必須です");
       return;
@@ -346,10 +381,14 @@ export default function ClubAtsPage() {
           source: manualSource,
           applicant_message: null,
         })
-        .select("id, user_id, organization_id, status, current_step, applicant_message, created_at, priority, manual_name, manual_university, source")
+        .select("id, user_id, organization_id, status, current_step, applicant_message, created_at, priority, manual_name, manual_university, source, pl_revision")
         .single();
       if (error) throw error;
-      setApplications((prev) => [{ ...(data as ApplicationWithProfile), profiles: null }, ...prev]);
+      setApplications(prev => [
+        { ...(data as ApplicationWithProfile), profiles: null },
+        ...prev.filter(row => row.id !== data.id),
+      ]);
+      void loadApplications();
       setManualModalOpen(false);
       setManualName("");
       setManualUniversity("");
@@ -364,70 +403,64 @@ export default function ClubAtsPage() {
     }
   };
 
-  const handlePriorityChange = async (appId: string, newPriority: string) => {
-    const app = applications.find((a) => a.id === appId);
-    if (!app) return;
-    try {
-      const { error } = await supabase.from("applications").update({ priority: newPriority }).eq("id", appId);
-      if (error) throw error;
-      setApplications((prev) => prev.map((a) => (a.id === appId ? { ...a, priority: newPriority } : a)));
-      if (detailApp?.id === appId) setDetailApp((d) => (d ? { ...d, priority: newPriority } : null));
-      toast.success("優先度を更新しました");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "更新に失敗しました");
+  // ステータス変更、ドラッグ、優先度変更の全経路で、表示していた版だけを更新する。
+  const updateApplication = useCallback(async (
+    app: ApplicationWithProfile,
+    change: ApplicationChange,
+  ) => {
+    if (!orgId || app.organization_id !== orgId || !app.pl_revision) {
+      toast.error("応募者情報を再読み込みしてください。");
+      void loadApplications();
+      return;
     }
-  };
-
-  const handleStatusChange = async (appId: string, newLaneId: string) => {
-    const app = applications.find((a) => a.id === appId);
-    if (!app) return;
-    setUpdatingId(appId);
+    const { writes } = pending.current;
+    if (writes.has(app.id)) return;
+    writes.add(app.id);
+    setUpdatingIds(new Set(writes));
+    const replace = (row: ApplicationWithProfile) => setApplications(prev =>
+      prev.map(a => a.id === app.id && a.pl_revision === app.pl_revision ? row : a)
+    );
+    replace({ ...app, ...change });
     try {
-      const payload = laneIdToPayload(newLaneId);
-      const { error } = await supabase.from("applications").update(payload).eq("id", appId);
+      const { data, error } = await supabase
+        .from("applications")
+        .update(change)
+        .eq("organization_id", orgId)
+        .eq("id", app.id)
+        .eq("pl_revision", app.pl_revision)
+        .neq("is_chat_only", true)
+        .select("id, pl_revision")
+        .maybeSingle();
       if (error) throw error;
-      setApplications((prev) =>
-        prev.map((a) => (a.id === appId ? { ...a, ...payload } : a))
-      );
-      if (detailApp?.id === appId) {
-        setDetailApp((d) => (d ? { ...d, ...payload } : null));
-      }
-      toast.success("ステータスを更新しました");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "更新に失敗しました");
-    } finally {
-      setUpdatingId(null);
-    }
-  };
-
-  const handleDragEnd = useCallback(
-    async (result: DropResult) => {
-      const { source, destination, draggableId } = result;
-      if (!destination || destination.droppableId === source.droppableId) return;
-      const app = applications.find((a) => a.id === draggableId);
-      if (!app) return;
-
-      const payload = laneIdToPayload(destination.droppableId);
-      const prevApplications = applications;
-      const prevDetailApp = detailApp;
-
-      setApplications((prev) =>
-        prev.map((a) => (a.id === draggableId ? { ...a, ...payload } : a))
-      );
-      if (detailApp?.id === draggableId) {
-        setDetailApp((d) => (d ? { ...d, ...payload } : null));
-      }
-
-      const { error } = await supabase.from("applications").update(payload).eq("id", draggableId);
-      if (error) {
-        setApplications(prevApplications);
-        setDetailApp(prevDetailApp);
-        toast.error("ステータスの更新に失敗しました");
+      if (!data) {
+        replace(app);
+        toast.error("他の人の更新または権限変更により保存できませんでした。最新の状態をご確認ください。");
         return;
       }
-      toast.success("ステータスを更新しました");
+      replace({ ...app, ...change, pl_revision: data.pl_revision });
+      toast.success("priority" in change ? "優先度を更新しました" : "ステータスを更新しました");
+    } catch (error) {
+      replace(app);
+      console.error("application update failed", error);
+      toast.error("選考情報を更新できませんでした。最新の状態をご確認ください。");
+    } finally {
+      writes.delete(app.id);
+      setUpdatingIds(new Set(writes));
+      ++readVersion.current;
+      void loadApplications();
+    }
+  }, [orgId, loadApplications]);
+
+  const handleDragEnd = useCallback(
+    ({ source, destination, draggableId }: DropResult) => {
+      pending.current.dragging = false;
+      if (destination && destination.droppableId !== source.droppableId) {
+        const app = applications.find(a => a.id === draggableId);
+        if (app) void updateApplication(app, laneIdToPayload(destination.droppableId));
+      }
+      if (pending.current.deferred) void loadApplications();
     },
-    [applications, detailApp]
+    [applications, loadApplications, updateApplication]
   );
 
   if (loading) {
@@ -494,6 +527,8 @@ export default function ClubAtsPage() {
             <div className="flex items-center gap-2 mt-1">
               <input
                 type="number"
+                aria-label="計画入会人数"
+                disabled={!canEditPlan || savingPlan}
                 min={0}
                 value={plannedHireCount === "" ? "" : plannedHireCount}
                 onChange={(e) => {
@@ -544,7 +579,9 @@ export default function ClubAtsPage() {
           {simulatorOpen && (
             <div className="mt-4 space-y-4">
               <p className="text-sm text-graphite">
-                各ステップの目標通過率（%）を入力すると、総合予測通過率が計算されます。未入力は100%として計算します。
+                {canEditPlan
+                  ? "各ステップの目標通過率（%）を入力すると、総合予測通過率が計算されます。未入力は100%として計算します。"
+                  : "計画入会人数と目標通過率の変更には、団体プロフィールの編集権限が必要です。"}
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {selectionFlow.length === 0 ? (
@@ -556,6 +593,8 @@ export default function ClubAtsPage() {
                       <div className="flex items-center gap-2">
                         <input
                           type="number"
+                          aria-label={step.name + " 目標通過率"}
+                          disabled={!canEditPlan || savingPlan}
                           min={0}
                           max={100}
                           value={stepTargetRates[step.name] ?? ""}
@@ -602,7 +641,10 @@ export default function ClubAtsPage() {
 
       {/* カンバンボード（DnD） */}
       <div className="overflow-x-auto pb-4 -mx-2">
-        <DragDropContext onDragEnd={handleDragEnd}>
+        <DragDropContext
+          onBeforeCapture={() => { pending.current.dragging = true; }}
+          onDragEnd={handleDragEnd}
+        >
           <div className="flex gap-4 min-w-max px-2">
             {appsByLane.map(({ lane, apps }, laneIdx) => {
               const isAccepted = lane.id === "accepted";
@@ -679,7 +721,7 @@ export default function ClubAtsPage() {
                             ? `入学年度: ${app.profiles.enrollment_year || "—"} · 応募日: ${formatAppDate(app.created_at)}`
                             : `応募日: ${formatAppDate(app.created_at)}`;
                           return (
-                            <Draggable key={app.id} draggableId={app.id} index={index}>
+                            <Draggable key={app.id} draggableId={app.id} index={index} isDragDisabled={updatingIds.has(app.id)}>
                               {(draggableProvided, snapshot) => (
                                 <div
                                   ref={draggableProvided.innerRef}
@@ -707,7 +749,7 @@ export default function ClubAtsPage() {
                                   </div>
                                   <div
                                     className="flex-1 min-w-0 p-3 pr-4 pt-3 cursor-pointer relative"
-                                    onClick={() => setDetailApp(app)}
+                                    onClick={() => setDetailId(app.id)}
                                   >
                                     <div className="absolute top-2 right-2 flex items-center gap-1.5">
                                       {unreadApplicationIds.has(app.id) && (
@@ -738,8 +780,8 @@ export default function ClubAtsPage() {
                                       <label className="block text-xs font-medium text-graphite/70 mb-1">ステータス変更</label>
                                       <select
                                         value={getLaneId(app, selectionFlow)}
-                                        onChange={(e) => handleStatusChange(app.id, e.target.value)}
-                                        disabled={updatingId === app.id}
+                                        onChange={(e) => void updateApplication(app, laneIdToPayload(e.target.value))}
+                                        disabled={updatingIds.has(app.id)}
                                         className="w-full text-sm border border-rule rounded-md px-2 py-1.5 bg-paper text-ink focus:ring-1 focus:ring-ink"
                                       >
                                         {lanes.map((l) => (
@@ -748,7 +790,7 @@ export default function ClubAtsPage() {
                                           </option>
                                         ))}
                                       </select>
-                                      {updatingId === app.id && (
+                                      {updatingIds.has(app.id) && (
                                         <p className="text-xs text-ink mt-1">更新中...</p>
                                       )}
                                     </div>
@@ -776,7 +818,7 @@ export default function ClubAtsPage() {
             role="presentation"
             aria-hidden
             className="fixed inset-0 z-[200] bg-black/50"
-            onClick={() => setDetailApp(null)}
+            onClick={() => setDetailId(null)}
           />
           <div
             role="dialog"
@@ -791,7 +833,7 @@ export default function ClubAtsPage() {
               <button
                 type="button"
                 aria-label="閉じる"
-                onClick={() => setDetailApp(null)}
+                onClick={() => setDetailId(null)}
                 className="p-2 rounded-lg text-graphite hover:bg-mist transition-colors"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
@@ -803,7 +845,8 @@ export default function ClubAtsPage() {
                 <h4 className="text-sm font-bold text-ink mb-2">優先度</h4>
                 <select
                   value={detailApp.priority ?? "未設定"}
-                  onChange={(e) => handlePriorityChange(detailApp.id, e.target.value)}
+                  disabled={updatingIds.has(detailApp.id)}
+                  onChange={(e) => void updateApplication(detailApp, { priority: e.target.value })}
                   className="w-full text-sm border border-rule rounded-lg px-3 py-2 bg-paper text-ink focus:ring-1 focus:ring-ink"
                 >
                   {PRIORITY_OPTIONS.map((o) => (
@@ -884,7 +927,7 @@ export default function ClubAtsPage() {
                     applicationId={detailApp.id}
                     userId={userId}
                     viewerIsClub
-                    onMarkedAsRead={(id) => setUnreadApplicationIds((prev) => { const n = new Set(prev); n.delete(id); return n; })}
+                    onMarkedAsRead={onMarkedAsRead}
                     placeholder="面接日程・Zoomリンク・合否連絡などを入力..."
                     fillHeight={false}
                   />

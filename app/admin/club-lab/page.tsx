@@ -81,6 +81,7 @@ export default function ClubLab(){
   return <div className="fixed inset-0 z-[1000] bg-paper flex flex-col text-graphite" style={{height:"100dvh"}}>
     <div className="bg-ink text-white flex items-center flex-wrap gap-x-4 gap-y-1 px-3 sm:px-5 py-2 text-xs">
       <a className="hover:underline" href="/admin">← 運営管理</a>
+      <a href="/mypage/applications#members" className="underline">実際の所属団体を開く</a>
       <b className="text-sm">ProofLoop運営</b>
       <span className="rounded bg-white/15 px-2 py-1 font-bold">非公開テスト</span>
       <span className="order-last sm:order-none text-white/90">このブラウザにのみ保存 · 外部送信なし · 架空の情報を入力してください</span>

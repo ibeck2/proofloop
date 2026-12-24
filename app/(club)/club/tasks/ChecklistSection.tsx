@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
@@ -11,6 +11,7 @@ type Props = {
   taskId: string;
   onCountChange: (taskId: string, done: number, total: number) => void;
   readOnly?: boolean;
+  refreshVersion?: number;
 };
 
 function reportCounts(
@@ -29,20 +30,24 @@ export default function ChecklistSection({
   taskId,
   onCountChange,
   readOnly = false,
+  refreshVersion = 0,
 }: Props) {
   const [items, setItems] = useState<ChecklistItemRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [newText, setNewText] = useState("");
   const [adding, setAdding] = useState(false);
 
+  const request = useRef(0);
   const load = useCallback(async () => {
-    setLoading(true);
+    const current = ++request.current;
     const { data, error } = await supabase
       .from("task_checklist_items")
       .select("id, task_id, organization_id, text, is_done, position, created_at")
       .eq("task_id", taskId)
       .order("position", { ascending: true })
-      .order("created_at", { ascending: true });
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+    if (current !== request.current) return;
     setLoading(false);
     if (error) {
       console.error("checklist items fetch error:", error);
@@ -56,11 +61,11 @@ export default function ChecklistSection({
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshVersion]);
 
   const handleAdd = async () => {
     const text = newText.trim();
-    if (!text) return;
+    if (!text || adding || readOnly) return;
     setAdding(true);
     const { data, error } = await supabase
       .from("task_checklist_items")
@@ -73,44 +78,31 @@ export default function ChecklistSection({
       toast.error("チェックリスト項目の追加に失敗しました");
       return;
     }
-    const next = [...items, data as ChecklistItemRow];
-    setItems(next);
     setNewText("");
-    reportCounts(taskId, next, onCountChange);
+    await load();
   };
 
-  const handleToggle = async (item: ChecklistItemRow) => {
-    const next = items.map((i) =>
-      i.id === item.id ? { ...i, is_done: !i.is_done } : i
-    );
+  const changeItem = async (item: ChecklistItemRow, remove: boolean) => {
+    if (readOnly) return;
+    const next = remove
+      ? items.filter(i => i.id !== item.id)
+      : items.map(i => i.id === item.id ? { ...i, is_done: !i.is_done } : i);
     setItems(next);
     reportCounts(taskId, next, onCountChange);
 
-    const { error } = await supabase
-      .from("task_checklist_items")
-      .update({ is_done: !item.is_done })
-      .eq("id", item.id);
-    if (error) {
-      console.error("checklist item update error:", error);
-      toast.error("チェックリストの更新に失敗しました");
-      void load();
+    // 同時にチェックされた項目を古い画面から削除しない。
+    const table = supabase.from("task_checklist_items");
+    const query = remove ? table.delete() : table.update({ is_done: !item.is_done });
+    const { data, error } = await query
+      .eq("task_id", taskId)
+      .eq("id", item.id)
+      .eq("is_done", item.is_done)
+      .select("id")
+      .maybeSingle();
+    if (error || !data) {
+      toast.error("チェックリストを変更できませんでした。最新の状態をご確認ください。");
     }
-  };
-
-  const handleDelete = async (item: ChecklistItemRow) => {
-    const next = items.filter((i) => i.id !== item.id);
-    setItems(next);
-    reportCounts(taskId, next, onCountChange);
-
-    const { error } = await supabase
-      .from("task_checklist_items")
-      .delete()
-      .eq("id", item.id);
-    if (error) {
-      console.error("checklist item delete error:", error);
-      toast.error("チェックリスト項目の削除に失敗しました");
-      void load();
-    }
+    await load();
   };
 
   return (
@@ -131,7 +123,7 @@ export default function ChecklistSection({
                 <input
                   type="checkbox"
                   checked={item.is_done}
-                  onChange={() => handleToggle(item)}
+                  onChange={() => changeItem(item, false)}
                   disabled={readOnly}
                   className="w-4 h-4 accent-ink shrink-0"
                 />
@@ -146,7 +138,7 @@ export default function ChecklistSection({
               {!readOnly && (
                 <button
                   type="button"
-                  onClick={() => handleDelete(item)}
+                  onClick={() => changeItem(item, true)}
                   className="p-1 text-graphite/50 hover:text-seal shrink-0"
                   aria-label="削除"
                 >

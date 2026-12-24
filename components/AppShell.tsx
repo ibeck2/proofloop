@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 import { withOrgIdQuery } from "@/lib/organizationMembers";
 import { supabase } from "@/lib/supabase";
+import { canOpenClub, useMobileAccess } from "@/lib/clubSync";
 import { CLUB_NAV_LINKS } from "@/components/ClubSidebar";
 import { useTheme } from "@/contexts/ThemeContext";
 import { isPathActive } from "@/lib/nav/activeLink";
@@ -65,9 +66,10 @@ const MOBILE_NAV_LINKS: NavItem[] = [
 function MobileClubNav({ onNavigate }: { onNavigate: () => void }) {
   const pathname = usePathname();
   const orgId = useSearchParams().get("orgId");
+  const access=useMobileAccess(orgId);
   return (
     <nav className="flex-1 px-2 py-4 flex flex-col gap-1 overflow-y-auto">
-      {CLUB_NAV_LINKS.map(({ href, label, Icon, exact }) => {
+      {CLUB_NAV_LINKS.filter(x=>canOpenClub(x.href,access)).map(({ href, label, Icon, exact }) => {
         const pathOnly = href.split("?")[0];
         const active = exact ? pathname === pathOnly : isPathActive(pathname ?? "", [pathOnly]);
         return (

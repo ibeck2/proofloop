@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Plus } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { Button, Input } from "@/components/ui";
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
+import { useFinanceData, reportWriteError, type Versioned } from "./useFinanceData";
 import type {
   FinanceCategory,
   FinanceKind,
@@ -38,11 +39,9 @@ export default function FinanceSettingsContent() {
     isReady,
   } = useClubOrganization();
 
-  const [canManage, setCanManage] = useState(false);
-  const [categories, setCategories] = useState<FinanceCategory[]>([]);
-  const [projects, setProjects] = useState<FinanceProject[]>([]);
-  const [periods, setPeriods] = useState<FinancePeriod[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { categories, projects, periods, canManage, load, loading, failed, warning } = useFinanceData(orgId, "settings");
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
 
   const [newCategoryName, setNewCategoryName] = useState<Record<FinanceKind, string>>({
     income: "",
@@ -51,154 +50,58 @@ export default function FinanceSettingsContent() {
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectKind, setNewProjectKind] = useState<ProjectKind>("general");
 
-  const load = useCallback(async () => {
-    if (!orgId) return;
-    setLoading(true);
-
-    const { data: sess } = await supabase.auth.getSession();
-    const uid = sess.session?.user?.id ?? null;
-    let manage = false;
-    if (uid) {
-      const { data: mem } = await supabase
-        .from("organization_members")
-        .select("can_manage_finance")
-        .eq("organization_id", orgId)
-        .eq("user_id", uid)
-        .maybeSingle();
-      manage = !!(mem as { can_manage_finance?: boolean } | null)?.can_manage_finance;
+  async function persist(operation: () => Promise<{ error: unknown }>, message: string) {
+    if (!canManage || busy.current || failed) return false;
+    busy.current = true;
+    setSaving(true);
+    try {
+      const { error } = await operation();
+      if (error) throw error;
+      toast.success(message);
+      return true;
+    } catch (error) {
+      reportWriteError(error);
+      return false;
+    } finally {
+      await load();
+      busy.current = false;
+      setSaving(false);
     }
-    setCanManage(manage);
+  }
 
-    const { data: cats } = await supabase
-      .from("finance_categories")
-      .select("*")
-      .eq("organization_id", orgId)
-      .order("sort_order", { ascending: true });
-    setCategories((cats as FinanceCategory[]) ?? []);
-
-    const { data: projs } = await supabase
-      .from("finance_projects")
-      .select("*")
-      .eq("organization_id", orgId)
-      .order("created_at", { ascending: true });
-    setProjects((projs as FinanceProject[]) ?? []);
-
-    const { data: pers } = await supabase
-      .from("finance_periods")
-      .select("*")
-      .eq("organization_id", orgId)
-      .order("starts_on", { ascending: false });
-    setPeriods((pers as FinancePeriod[]) ?? []);
-
-    setLoading(false);
-  }, [orgId]);
-
-  useEffect(() => {
-    if (orgId) load();
-  }, [orgId, load]);
-
-  const handleRenameCategory = async (id: string, name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) {
-      toast.error("費目名を入力してください");
-      return;
-    }
-    const { error } = await supabase.from("finance_categories").update({ name: trimmed }).eq("id", id);
-    if (error) {
-      toast.error("費目の更新に失敗しました");
-      return;
-    }
-    toast.success("費目を更新しました");
-    await load();
-  };
-
-  const handleToggleCategoryArchive = async (cat: FinanceCategory) => {
-    const { error } = await supabase
-      .from("finance_categories")
-      .update({ is_archived: !cat.is_archived })
-      .eq("id", cat.id);
-    if (error) {
-      toast.error("費目の更新に失敗しました");
-      return;
-    }
-    toast.success(cat.is_archived ? "費目を復元しました" : "費目をアーカイブしました");
-    await load();
-  };
+  const update = (
+    table: "finance_categories" | "finance_projects" | "finance_periods",
+    row: Versioned<{ id: string }>,
+    patch: Record<string, string | number | boolean>,
+    message: string,
+  ) => persist(async () => supabase.from(table).update(patch)
+    .eq("organization_id", orgId).eq("id", row.id).eq("pl_revision", row.pl_revision)
+    .select("id").single(), message);
 
   const handleAddCategory = async (kind: FinanceKind) => {
-    if (!orgId) return;
     const name = newCategoryName[kind].trim();
     if (!name) {
       toast.error("費目名を入力してください");
       return;
     }
     const maxSort = categories.reduce((m, c) => Math.max(m, c.sort_order), -1);
-    const { error } = await supabase
-      .from("finance_categories")
-      .insert({ organization_id: orgId, name, kind, sort_order: maxSort + 1 });
-    if (error) {
-      toast.error("費目の追加に失敗しました");
-      return;
+    if (await persist(async () => supabase.from("finance_categories")
+        .insert({ organization_id: orgId, name, kind, sort_order: maxSort + 1 }), "費目を追加しました")) {
+      setNewCategoryName((prev) => ({ ...prev, [kind]: "" }));
     }
-    toast.success("費目を追加しました");
-    setNewCategoryName((prev) => ({ ...prev, [kind]: "" }));
-    await load();
-  };
-
-  const handleToggleProjectArchive = async (project: FinanceProject) => {
-    const { error } = await supabase
-      .from("finance_projects")
-      .update({ is_archived: !project.is_archived })
-      .eq("id", project.id);
-    if (error) {
-      toast.error("事業タグの更新に失敗しました");
-      return;
-    }
-    toast.success(project.is_archived ? "事業タグを復元しました" : "事業タグをアーカイブしました");
-    await load();
   };
 
   const handleAddProject = async () => {
-    if (!orgId) return;
     const name = newProjectName.trim();
     if (!name) {
       toast.error("事業タグ名を入力してください");
       return;
     }
-    const { error } = await supabase
-      .from("finance_projects")
-      .insert({ organization_id: orgId, name, kind: newProjectKind });
-    if (error) {
-      toast.error("事業タグの追加に失敗しました");
-      return;
+    if (await persist(async () => supabase.from("finance_projects")
+        .insert({ organization_id: orgId, name, kind: newProjectKind }), "事業タグを追加しました")) {
+      setNewProjectName("");
+      setNewProjectKind("general");
     }
-    toast.success("事業タグを追加しました");
-    setNewProjectName("");
-    setNewProjectKind("general");
-    await load();
-  };
-
-  const handleSavePeriod = async (period: FinancePeriod, name: string, openingBalance: string) => {
-    const trimmed = name.trim();
-    const balance = Math.round(Number(openingBalance));
-    if (!trimmed) {
-      toast.error("会計期間名を入力してください");
-      return;
-    }
-    if (!Number.isFinite(balance)) {
-      toast.error("繰越金は数値で入力してください");
-      return;
-    }
-    const { error } = await supabase
-      .from("finance_periods")
-      .update({ name: trimmed, opening_balance: balance })
-      .eq("id", period.id);
-    if (error) {
-      toast.error("会計期間の更新に失敗しました");
-      return;
-    }
-    toast.success("会計期間を更新しました");
-    await load();
   };
 
   if (ctxLoading) {
@@ -227,6 +130,7 @@ export default function FinanceSettingsContent() {
 
   return (
     <div className="p-6 md:p-10">
+      {warning}
       <div className="mb-6">
         <Link
           href={`/club/finance?orgId=${orgId}`}
@@ -242,6 +146,7 @@ export default function FinanceSettingsContent() {
         )}
       </div>
 
+      <fieldset disabled={saving || failed} className="min-w-0">
       {/* 費目 */}
       <section className="mb-8">
         <h2 className="text-lg font-bold text-ink font-mincho mb-3">費目</h2>
@@ -257,8 +162,9 @@ export default function FinanceSettingsContent() {
                       key={cat.id}
                       category={cat}
                       canManage={canManage}
-                      onRename={(name) => handleRenameCategory(cat.id, name)}
-                      onToggleArchive={() => handleToggleCategoryArchive(cat)}
+                      onRename={(name) => update("finance_categories", cat, { name }, "費目を更新しました")}
+                      onToggleArchive={() => update("finance_categories", cat, { is_archived: !cat.is_archived },
+                        cat.is_archived ? "費目を復元しました" : "費目をアーカイブしました")}
                     />
                   ))}
                 {categories.filter((c) => c.kind === kind).length === 0 && (
@@ -301,7 +207,8 @@ export default function FinanceSettingsContent() {
                 key={project.id}
                 project={project}
                 canManage={canManage}
-                onToggleArchive={() => handleToggleProjectArchive(project)}
+                onToggleArchive={() => update("finance_projects", project, { is_archived: !project.is_archived },
+                  project.is_archived ? "事業タグを復元しました" : "事業タグをアーカイブしました")}
               />
             ))}
             {projects.length === 0 && <p className="text-graphite/70 text-sm">事業タグがまだありません。</p>}
@@ -348,7 +255,8 @@ export default function FinanceSettingsContent() {
               key={period.id}
               period={period}
               canManage={canManage}
-              onSave={(name, opening) => handleSavePeriod(period, name, opening)}
+              onSave={(name, opening) => update("finance_periods", period,
+                { name, opening_balance: opening }, "会計期間を更新しました")}
             />
           ))}
           {periods.length === 0 && (
@@ -358,6 +266,7 @@ export default function FinanceSettingsContent() {
           )}
         </div>
       </section>
+      </fieldset>
     </div>
   );
 }
@@ -368,13 +277,15 @@ function CategoryRow({
   onRename,
   onToggleArchive,
 }: {
-  category: FinanceCategory;
+  category: Versioned<FinanceCategory>;
   canManage: boolean;
-  onRename: (name: string) => void;
+  onRename: (name: string) => Promise<boolean>;
   onToggleArchive: () => void;
 }) {
-  const [draft, setDraft] = useState(category.name);
-  const changed = draft.trim() !== category.name && draft.trim().length > 0;
+  const [draft, setDraft] = useState<{ value: string; revision: number } | null>(null);
+  const value = draft?.value ?? category.name;
+  const stale = draft && draft.revision !== category.pl_revision;
+  const changed = value.trim() !== category.name && value.trim().length > 0;
 
   if (!canManage) {
     return (
@@ -386,20 +297,27 @@ function CategoryRow({
   }
 
   return (
-    <div className={`flex items-center gap-2 ${category.is_archived ? "opacity-50" : ""}`}>
+    <div className={`flex flex-wrap items-center gap-2 ${category.is_archived ? "opacity-50" : ""}`}>
       <Input
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        className="text-sm"
+        value={value}
+        onChange={(e) => setDraft(e.target.value === category.name ? null :
+          { value: e.target.value, revision: draft?.revision ?? category.pl_revision })}
+        className="text-sm flex-1 min-w-24"
       />
       {changed && (
-        <Button variant="outlineMuted" size="sm" onClick={() => onRename(draft)} className="shrink-0">
+        <Button variant="outlineMuted" size="sm" disabled={!!stale} onClick={async () => { if (await onRename(value.trim())) setDraft(null); }} className="shrink-0">
           保存
         </Button>
       )}
-      <Button variant="ghost" size="sm" onClick={onToggleArchive} className="shrink-0 whitespace-nowrap">
+      <Button variant="ghost" size="sm" disabled={!!draft} onClick={onToggleArchive} className="shrink-0 whitespace-nowrap">
         {category.is_archived ? "復元" : "アーカイブ"}
       </Button>
+      {draft && (
+        <div className="basis-full text-sm">
+          {stale && <span role="alert" className="text-seal">別の担当者が変更しました。最新の費目名は「{category.name}」です。</span>}
+          <button type="button" className="underline" onClick={() => setDraft(null)}>入力を取り消す</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -434,13 +352,24 @@ function PeriodRow({
   canManage,
   onSave,
 }: {
-  period: FinancePeriod;
+  period: Versioned<FinancePeriod>;
   canManage: boolean;
-  onSave: (name: string, opening: string) => void;
+  onSave: (name: string, opening: number) => Promise<boolean>;
 }) {
-  const [name, setName] = useState(period.name);
-  const [opening, setOpening] = useState(String(period.opening_balance));
-  const changed = name.trim() !== period.name || Math.round(Number(opening)) !== period.opening_balance;
+  const [draft, setDraft] = useState<{ name: string; opening: string; revision: number } | null>(null);
+  const { name, opening, revision } = draft ?? {
+    name: period.name, opening: String(period.opening_balance), revision: period.pl_revision,
+  };
+  const stale = revision !== period.pl_revision;
+  const changed = name.trim() !== period.name || Number(opening) !== period.opening_balance;
+  const save = async () => {
+    if (stale) return;
+    if (!name.trim() || !opening.trim() || !Number.isInteger(Number(opening))) {
+      toast.error("会計期間名と繰越金（整数）を入力してください");
+      return;
+    }
+    if (await onSave(name.trim(), Number(opening))) setDraft(null);
+  };
 
   return (
     <div className="rounded-xl border border-rule bg-paper p-4">
@@ -452,21 +381,27 @@ function PeriodRow({
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
           <div>
             <label className="block text-xs text-graphite mb-1">期間名</label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} className="text-sm" />
+            <Input value={name} onChange={(e) => setDraft({ name: e.target.value, opening, revision })} className="text-sm" />
           </div>
           <div>
             <label className="block text-xs text-graphite mb-1">繰越金（期首残高・円）</label>
             <Input
               type="number"
               value={opening}
-              onChange={(e) => setOpening(e.target.value)}
+              onChange={(e) => setDraft({ name, opening: e.target.value, revision })}
               className="text-sm font-numeric tabular-nums"
             />
           </div>
           {changed && (
-            <Button variant="outlineMuted" size="sm" onClick={() => onSave(name, opening)} className="shrink-0">
+            <Button variant="outlineMuted" size="sm" disabled={stale} onClick={save} className="shrink-0">
               保存
             </Button>
+          )}
+          {draft && (
+            <div className="col-span-full text-sm">
+              {stale && <span role="alert" className="text-seal">別の担当者が変更しました。最新の内容は {period.name}・繰越金 ¥{period.opening_balance.toLocaleString("ja-JP")} です。</span>}
+              <button type="button" className="underline" onClick={() => setDraft(null)}>入力を取り消す</button>
+            </div>
           )}
         </div>
       ) : (

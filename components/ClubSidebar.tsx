@@ -1,5 +1,6 @@
 "use client";
 
+import { canOpenClub } from "@/lib/clubSync";
 import Link from "next/link";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -50,10 +51,10 @@ function linkClassFor(pathname: string | null, path: string, exact?: boolean): s
 
 function ClubNavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  const { withOrgQuery } = useClubOrganization();
+  const { withOrgQuery, access } = useClubOrganization();
   return (
     <nav className="flex flex-col gap-2">
-      {CLUB_NAV_LINKS.map(({ href, label, Icon, exact }) => (
+      {CLUB_NAV_LINKS.filter(x=>canOpenClub(x.href,access)).map(({ href, label, Icon, exact }) => (
         <Link
           key={href}
           className={linkClassFor(pathname, href, exact)}
@@ -91,7 +92,7 @@ export default function ClubSidebar() {
     <aside className="hidden w-64 flex-col bg-paper border-r border-rule lg:flex shrink-0">
       <div className="flex h-full flex-col justify-between p-6">
         <div className="flex flex-col gap-8">
-          <p className="text-graphite text-xs">管理者用</p>
+          <p className="text-graphite text-xs">団体運営</p>
           <ClubNavLinks />
         </div>
         <div className="pt-6 border-t border-rule">

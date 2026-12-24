@@ -7,6 +7,7 @@ import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import { AccountPanel, AdminEntry, labelStyle, linkStyle } from "@/components/auth81/AccountPanel";
 import { supabase } from "@/lib/supabase";
+import { clubEventReturnPath, inviteFromHash } from "@/lib/clubInvitations";
 import { CLAIM_RETURN_KEY } from "@/lib/claims/returnUrl";
 import { CLUB_REGISTRATION, isClubRegistration, claimReturnPath, loginTab, type LoginTab } from "@/lib/auth81/account";
 
@@ -33,7 +34,12 @@ function consumeClaim() {
 
 export default function LoginPage() {
   const router = useRouter();
+  const [eventPath, setEventPath] = useState<string | null>(null);
+  const [invite, setInvite] = useState<string | null>(null);
   const [manage, setManage] = useState(false);
+  const signupHref = invite ? `/signup#invite=${invite}`
+    : eventPath ? `/signup?next=${encodeURIComponent(eventPath)}`
+    : manage ? "/signup?next=manage" : "/signup";
   const [tab, setTab] = useState<LoginTab>("student");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,6 +49,8 @@ export default function LoginPage() {
   useEffect(() => {
     setTab(loginTab(window.location.search));
     setManage(isClubRegistration(window.location.search));
+    setInvite(inviteFromHash(window.location.hash));
+    setEventPath(clubEventReturnPath(window.location.search));
   }, []);
 
   function changeTab(next: LoginTab) {
@@ -80,7 +88,7 @@ export default function LoginPage() {
       }
 
       if (tab === "student") {
-        const back = manage ? CLUB_REGISTRATION : consumeClaim();
+        const back = invite ? `/invite/${invite}` : eventPath ?? (manage ? CLUB_REGISTRATION : consumeClaim());
         if (back) router.replace(back);
         else router.push("/mypage");
         return;
@@ -155,7 +163,7 @@ export default function LoginPage() {
       </form>
       <div className="text-center space-y-4 mt-5">
         <Link className={linkStyle} href="/account/password?reset=1">パスワードを忘れた方・未設定の方</Link>
-        {tab === "student" && <p>アカウントをお持ちでない方は <Link href={manage ? "/signup?next=manage" : "/signup"} className={linkStyle}>新規登録</Link></p>}
+        {tab === "student" && <p>アカウントをお持ちでない方は <Link href={signupHref} className={linkStyle}>新規登録</Link></p>}
       </div>
     </AccountPanel>
   );

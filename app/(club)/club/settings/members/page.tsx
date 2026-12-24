@@ -1,10 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { UserPlus } from "lucide-react";
 import { Button, Input, Badge } from "@/components/ui";
+import { useClubSync } from "@/lib/clubSync";
+import {
+  NO_MEMBER_PERMISSIONS as DEFAULT_PERMISSIONS,
+  mayGrant, mayUseInvitation,
+  type InviteActor,
+} from "@/lib/clubInvitations";
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
 import type {
   OrganizationMemberPermissions,
@@ -19,19 +25,15 @@ type ProfileRow = {
   email: string | null;
 };
 
-type InvitationRow = {
+type VersionedMember = OrganizationMemberRow & { pl_revision: number };
+
+type InvitationRow = OrganizationMemberPermissions & {
+  token: string;
+  invited_by: string;
   id: string;
   email: string;
   role: string;
   created_at: string;
-};
-
-const DEFAULT_PERMISSIONS: OrganizationMemberPermissions = {
-  can_edit_profile: false,
-  can_manage_posts: true,
-  can_manage_members: false,
-  can_manage_applications: true,
-  can_manage_finance: false,
 };
 
 const PERMISSION_LABELS: Array<{
@@ -49,9 +51,7 @@ function roleLabel(role: string): string {
   const r = role.toLowerCase();
   if (r === "owner") return "Owner（代表者）";
   if (r === "admin") return "Admin（一般管理者）";
-  // claim を「限定」で承認された代表。035 で DB の check 制約が 'member' を
-  // 許すようになり、この画面に実際に並ぶようになった。
-  if (r === "member") return "Member（限定）";
+  if (r === "member") return "Member（一般部員）";
   return role;
 }
 
@@ -92,271 +92,10 @@ export default function ClubMembersSettingsPage() {
     loading: ctxLoading,
     activeOrgId: orgId,
     activeOrgName: orgName,
-    activeRole,
+    activeRole, access, actorId,
     hasNoMemberships,
     isReady,
   } = useClubOrganization();
-
-  const [members, setMembers] = useState<OrganizationMemberRow[]>([]);
-  const [profilesByUserId, setProfilesByUserId] = useState<
-    Record<string, ProfileRow>
-  >({});
-  const [invitations, setInvitations] = useState<InvitationRow[]>([]);
-  const [listLoading, setListLoading] = useState(true);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<OrganizationMemberRole>("admin");
-  const [invitePermissions, setInvitePermissions] =
-    useState<OrganizationMemberPermissions>(DEFAULT_PERMISSIONS);
-  const [inviteSubmitting, setInviteSubmitting] = useState(false);
-  const [cancelingId, setCancelingId] = useState<string | null>(null);
-  const [editingMember, setEditingMember] = useState<OrganizationMemberRow | null>(
-    null
-  );
-  const [editRole, setEditRole] = useState<OrganizationMemberRole>("admin");
-  const [editTitle, setEditTitle] = useState("");
-  const [editPermissions, setEditPermissions] =
-    useState<OrganizationMemberPermissions>(DEFAULT_PERMISSIONS);
-  const [editSubmitting, setEditSubmitting] = useState(false);
-
-  const canManage =
-    activeRole === "owner" || activeRole === "admin";
-
-  const loadLists = useCallback(async () => {
-    if (!orgId) return;
-    setListLoading(true);
-    try {
-      const { data: memData, error: memErr } = await supabase
-        .from("organization_members")
-        .select(
-          "id, user_id, role, title, can_edit_profile, can_manage_posts, can_manage_members, can_manage_applications, can_manage_finance"
-        )
-        .eq("organization_id", orgId)
-        .order("role", { ascending: true });
-
-      if (memErr) {
-        console.error(memErr);
-        toast.error("メンバー一覧の取得に失敗しました");
-        setMembers([]);
-        setProfilesByUserId({});
-      } else {
-        const list = ((memData ?? []) as Array<
-          Partial<OrganizationMemberRow> & { id: string; user_id: string; role: string }
-        >).map((m) => ({
-          id: m.id,
-          user_id: m.user_id,
-          role: m.role,
-          title: m.title ?? null,
-          can_edit_profile: m.can_edit_profile ?? DEFAULT_PERMISSIONS.can_edit_profile,
-          can_manage_posts: m.can_manage_posts ?? DEFAULT_PERMISSIONS.can_manage_posts,
-          can_manage_members: m.can_manage_members ?? DEFAULT_PERMISSIONS.can_manage_members,
-          can_manage_applications:
-            m.can_manage_applications ??
-            DEFAULT_PERMISSIONS.can_manage_applications,
-          can_manage_finance:
-            m.can_manage_finance ?? DEFAULT_PERMISSIONS.can_manage_finance,
-        }));
-        setMembers(list);
-        const ids = list.map((m) => m.user_id).filter(Boolean);
-        if (ids.length === 0) {
-          setProfilesByUserId({});
-        } else {
-          const { data: profData, error: profErr } = await supabase
-            .from("profiles")
-            .select("id, full_name, display_name, email")
-            .in("id", ids);
-          if (profErr) {
-            console.error(profErr);
-            toast.error("プロフィールの取得に失敗しました");
-            setProfilesByUserId({});
-          } else {
-            const map: Record<string, ProfileRow> = {};
-            for (const p of (profData ?? []) as ProfileRow[]) {
-              map[p.id] = p;
-            }
-            setProfilesByUserId(map);
-          }
-        }
-      }
-
-      const { data: invData, error: invErr } = await supabase
-        .from("organization_invitations")
-        .select("id, email, role, created_at")
-        .eq("organization_id", orgId)
-        .order("created_at", { ascending: false });
-
-      if (invErr) {
-        console.error(invErr);
-        toast.error("招待一覧の取得に失敗しました");
-        setInvitations([]);
-      } else {
-        setInvitations((invData ?? []) as InvitationRow[]);
-      }
-    } finally {
-      setListLoading(false);
-    }
-  }, [orgId]);
-
-  useEffect(() => {
-    if (!orgId || !canManage) return;
-    loadLists();
-  }, [orgId, canManage, loadLists]);
-
-  const displayNameForUser = (userId: string) => {
-    const p = profilesByUserId[userId];
-    const name =
-      p?.full_name?.trim() ||
-      p?.display_name?.trim() ||
-      p?.email?.trim() ||
-      null;
-    return name || "（氏名未設定）";
-  };
-
-  const openEditModal = (member: OrganizationMemberRow) => {
-    setEditingMember(member);
-    setEditRole((member.role === "owner" ? "owner" : "admin") as OrganizationMemberRole);
-    setEditTitle(member.title ?? "");
-    setEditPermissions({
-      can_edit_profile: member.can_edit_profile,
-      can_manage_posts: member.can_manage_posts,
-      can_manage_members: member.can_manage_members,
-      can_manage_applications: member.can_manage_applications,
-      can_manage_finance: member.can_manage_finance,
-    });
-  };
-
-  const handleSaveMemberPermissions = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingMember) return;
-    setEditSubmitting(true);
-    try {
-      const trimmedTitle = editTitle.trim() || null;
-      const { error } = await supabase
-        .from("organization_members")
-        .update({
-          role: editRole,
-          title: trimmedTitle,
-          ...editPermissions,
-        })
-        .eq("id", editingMember.id)
-        .eq("organization_id", orgId);
-      if (error) {
-        toast.error(error.message || "権限更新に失敗しました");
-        return;
-      }
-      setMembers((prev) =>
-        prev.map((m) =>
-          m.id === editingMember.id
-            ? { ...m, role: editRole, title: trimmedTitle, ...editPermissions }
-            : m
-        )
-      );
-      toast.success("メンバー権限を更新しました");
-      setEditingMember(null);
-    } finally {
-      setEditSubmitting(false);
-    }
-  };
-
-  const handleSendInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const email = inviteEmail.trim();
-    if (!email) {
-      toast.error("メールアドレスを入力してください");
-      return;
-    }
-    if (!orgId || !orgName) return;
-
-    const { data: registeredUsers, error: regErr } = await supabase
-      .from("users")
-      .select("id, email")
-      .ilike("email", email)
-      .limit(1);
-    if (regErr) {
-      toast.error("招待前チェックに失敗しました。時間をおいて再試行してください");
-      return;
-    }
-    if (!registeredUsers || registeredUsers.length === 0) {
-      toast.error("このメールアドレスはProofLoopに登録されていません");
-      return;
-    }
-
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (!session?.access_token) {
-      toast.error("ログインセッションが無効です");
-      return;
-    }
-
-    const { data: prof } = await supabase
-      .from("profiles")
-      .select("full_name, display_name")
-      .eq("id", session.user.id)
-      .maybeSingle();
-
-    const inviterName =
-      (prof as { full_name?: string | null; display_name?: string | null } | null)
-        ?.full_name?.trim() ||
-      (prof as { full_name?: string | null; display_name?: string | null } | null)
-        ?.display_name?.trim() ||
-      session.user.email?.split("@")[0] ||
-      "";
-
-    setInviteSubmitting(true);
-    try {
-      const res = await fetch("/api/emails/invite", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          organization_id: orgId,
-          email,
-          role: inviteRole,
-          ...invitePermissions,
-          inviterName,
-          organizationName: orgName,
-        }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-      };
-      if (!res.ok) {
-        toast.error(json.error || "招待の送信に失敗しました");
-        return;
-      }
-      toast.success("招待メールを送信しました");
-      setModalOpen(false);
-      setInviteEmail("");
-      setInviteRole("admin");
-      setInvitePermissions(DEFAULT_PERMISSIONS);
-      await loadLists();
-    } catch {
-      toast.error("招待の送信に失敗しました");
-    } finally {
-      setInviteSubmitting(false);
-    }
-  };
-
-  const handleCancelInvite = async (id: string) => {
-    setCancelingId(id);
-    try {
-      const { error } = await supabase
-        .from("organization_invitations")
-        .delete()
-        .eq("id", id);
-      if (error) {
-        toast.error(error.message || "キャンセルに失敗しました");
-        return;
-      }
-      toast.success("招待を取り消しました");
-      await loadLists();
-    } finally {
-      setCancelingId(null);
-    }
-  };
 
   if (ctxLoading) {
     return (
@@ -378,18 +117,294 @@ export default function ClubMembersSettingsPage() {
     );
   }
 
-  if (!canManage) {
-    return (
-      <div className="p-6 lg:p-10 max-w-3xl mx-auto w-full">
-        <h1 className="font-mincho text-ink text-2xl font-bold tracking-tight">
-          メンバー管理
-        </h1>
-        <p className="mt-4 text-graphite">
-          メンバー管理は代表者（Owner）または一般管理者（Admin）のみが利用できます。
-        </p>
-      </div>
-    );
+  if (!access || !actorId || !activeRole) return <p className="p-6">所属を確認中…</p>;
+  if (!access.people) {
+    return <ReadOnlyRoster key={`${actorId}:${orgId}`} actorId={actorId} orgId={orgId} orgName={orgName} />;
   }
+
+  const actor = { id: actorId, role: activeRole, people: access.people, finance: access.finance };
+  return <MemberList key={`${actor.id}:${orgId}:${activeRole}`} actor={actor} orgId={orgId} orgName={orgName ?? "団体"} />;
+}
+
+type RosterRow = Pick<OrganizationMemberRow, "user_id" | "role" | "title"> & { name: string };
+
+function ReadOnlyRoster({ orgId, orgName, actorId }: {
+  orgId: string; orgName: string | null; actorId: string;
+}) {
+  const [rows, setRows] = useState<RosterRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const request = useRef(0);
+  const refresh = useCallback(async () => {
+    const current = ++request.current;
+    try {
+      const result = await supabase.from("organization_members")
+        .select("user_id, role, title").eq("organization_id", orgId).order("role").order("id");
+      if (result.error) throw result.error;
+      const members = result.data ?? [];
+      const names = new Map<string, string>();
+      if (members.length) {
+        const profiles = await supabase.from("profiles")
+          .select("id, full_name, display_name").in("id", members.map((m) => m.user_id));
+        if (profiles.error) throw profiles.error;
+        for (const p of profiles.data ?? []) {
+          names.set(p.id, p.full_name?.trim() || p.display_name?.trim());
+        }
+      }
+      if (current !== request.current) return;
+      setRows(members.map((m) => ({ ...m, name: names.get(m.user_id) || "氏名未設定" })));
+      setFailed(false);
+    } catch {
+      if (current === request.current) {
+        setFailed(true);
+        window.dispatchEvent(new Event("club-refresh-failed"));
+      }
+    }
+  }, [orgId]);
+  useEffect(() => {
+    void refresh();
+    return () => { request.current++; };
+  }, [refresh]);
+  useClubSync(orgId, "members", refresh);
+
+  return (
+    <div className="p-6 lg:p-10 max-w-3xl mx-auto w-full">
+      <h1 className="font-mincho text-ink text-2xl font-bold">部員名簿</h1>
+      <p className="mt-1 text-sm text-graphite">{orgName} {rows && `・${rows.length}名`}</p>
+      {failed && (
+        <div role="alert" className="mt-4 text-seal">
+          名簿を更新できませんでした。
+          <button className="underline" onClick={() => void refresh()}>再読み込み</button>
+        </div>
+      )}
+      {!failed && !rows && <p className="mt-4">読み込み中…</p>}
+      <ul className="mt-6 divide-y divide-rule rounded-lg border border-rule">
+        {rows?.map((m) => (
+          <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+            <span>{m.name}{actorId === m.user_id && "（自分）"}{m.title && ` ／ ${m.title}`}</span>
+            <RoleTag role={m.role} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function MemberList({ actor, orgId, orgName }: { actor: InviteActor; orgId: string; orgName: string }) {
+  const [members, setMembers] = useState<VersionedMember[]>([]);
+  const [profilesByUserId, setProfilesByUserId] = useState<
+    Record<string, ProfileRow>
+  >({});
+  const [invitations, setInvitations] = useState<InvitationRow[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<OrganizationMemberRole>("member");
+  const [invitePermissions, setInvitePermissions] =
+    useState<OrganizationMemberPermissions>(DEFAULT_PERMISSIONS);
+  const [inviteSubmitting, setInviteSubmitting] = useState(false);
+  const [editingMember, setEditingMember] = useState<VersionedMember | null>(
+    null
+  );
+  const [editRole, setEditRole] = useState<OrganizationMemberRole>("member");
+  const [editTitle, setEditTitle] = useState("");
+  const [editPermissions, setEditPermissions] =
+    useState<OrganizationMemberPermissions>(DEFAULT_PERMISSIONS);
+  const [editSubmitting, setEditSubmitting] = useState(false);
+
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [sharingId, setSharingId] = useState<string | null>(null);
+  const [listError, setListError] = useState(false);
+  const request = useRef(0);
+  const posting = useRef(false);
+  const isOwner = actor.role === "owner";
+  const isDelegated = actor.role === "member";
+  const isSelf = (m: VersionedMember) => m.user_id === actor.id;
+  const canEdit = (m: VersionedMember) =>
+    isOwner || (actor.role === "admin" && (isSelf(m) || m.role === "member"));
+
+  const loadLists = useCallback(async () => {
+    const current = ++request.current;
+    try {
+      const [roster, pending] = await Promise.all([
+        supabase.from("organization_members")
+          .select("id, user_id, role, title, pl_revision, can_edit_profile, can_manage_posts, can_manage_members, can_manage_applications, can_manage_finance")
+          .eq("organization_id", orgId).order("role").order("id"),
+        supabase.from("club_invitations")
+          .select("id, email, role, token, invited_by, created_at, can_edit_profile, can_manage_posts, can_manage_members, can_manage_applications, can_manage_finance")
+          .eq("organization_id", orgId).order("created_at", { ascending: false }),
+      ]);
+      if (current !== request.current) return;
+      if (roster.error || pending.error) throw new Error("list");
+      const list = (roster.data ?? []) as VersionedMember[];
+      const ids = list.map((m) => m.user_id);
+      const profiles: Record<string, ProfileRow> = {};
+      let profilesFailed = false;
+      if (ids.length) {
+        const result = await supabase.from("profiles")
+          .select("id, full_name, display_name, email").in("id", ids);
+        if (current !== request.current) return;
+        profilesFailed = Boolean(result.error);
+        for (const p of (result.data ?? []) as ProfileRow[]) profiles[p.id] = p;
+      }
+      setMembers(list);
+      setProfilesByUserId(profiles);
+      setInvitations((pending.data ?? []) as InvitationRow[]);
+      setListError(profilesFailed);
+      if (profilesFailed) window.dispatchEvent(new Event("club-refresh-failed"));
+    } catch {
+      if (current === request.current) {
+        setListError(true);
+        window.dispatchEvent(new Event("club-refresh-failed"));
+      }
+    } finally {
+      if (current === request.current) setListLoading(false);
+    }
+  }, [orgId]);
+
+  useEffect(() => {
+    void loadLists();
+    return () => { request.current++; };
+  }, [loadLists]);
+  useClubSync(orgId, "members", loadLists);
+
+  const displayNameForUser = (userId: string) => {
+    const p = profilesByUserId[userId];
+    return p?.full_name?.trim() || p?.display_name?.trim() || p?.email?.trim() ||
+      `氏名未設定（${userId.slice(0, 8)}）`;
+  };
+  const latest = editingMember ? members.find((m) => m.id === editingMember.id) : null;
+  const stale = editingMember && latest?.pl_revision !== editingMember.pl_revision;
+
+  const openEditModal = (member: VersionedMember) => {
+    if (!canEdit(member)) return;
+    setEditingMember(member);
+    setEditRole(member.role as OrganizationMemberRole);
+    setEditTitle(member.title ?? "");
+    setEditPermissions({
+      can_edit_profile: member.can_edit_profile,
+      can_manage_posts: member.can_manage_posts,
+      can_manage_members: member.can_manage_members,
+      can_manage_applications: member.can_manage_applications,
+      can_manage_finance: member.can_manage_finance,
+    });
+  };
+
+  const changeMember = async (member: VersionedMember, remove: boolean) => {
+    if (posting.current || !canEdit(member)) return;
+    if (remove && (!isOwner || isSelf(member) ||
+      !window.confirm(`${displayNameForUser(member.user_id)} さんの「${orgName}」への所属を解除しますか？ 他の団体とアカウントはそのまま残ります。`))) return;
+    const title = editTitle.trim() || null;
+    const grant = { role: editRole, ...editPermissions };
+    const retainingFinance = actor.role === "admin" && member.role === "member" &&
+      grant.role === "member" && member.can_manage_finance === grant.can_manage_finance;
+    if (!remove && !isSelf(member) && !retainingFinance && !mayGrant(actor, grant)) {
+      toast.error("付与できる権限をご確認ください。");
+      return;
+    }
+    posting.current = true;
+    setEditSubmitting(true);
+    try {
+      const table = supabase.from("organization_members");
+      const write = remove ? table.delete() :
+        table.update(isSelf(member) ? { title } : { title, ...grant });
+      const { data, error } = await write
+        .eq("organization_id", orgId)
+        .eq("id", member.id)
+        .eq("user_id", member.user_id)
+        .eq("pl_revision", member.pl_revision)
+        .select("id").maybeSingle();
+      if (error || !data) {
+        toast.error("更新できませんでした。最新の所属と権限を確認してください。");
+      } else {
+        toast.success(remove ? "所属を解除しました。" : "メンバー情報を更新しました。");
+        setEditingMember(null);
+      }
+    } catch {
+      toast.error("変更結果を確認できませんでした。一覧をご確認ください。");
+    } finally {
+      await loadLists();
+      setEditSubmitting(false);
+      posting.current = false;
+    }
+  };
+
+  const invite = async (mode: "create" | "link" | "resend", row?: InvitationRow) => {
+    if (posting.current || (row && !mayUseInvitation(actor, row))) return;
+    posting.current = true;
+    setInviteSubmitting(true);
+    setPendingId(row?.id ?? null);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session || session.user.id !== actor.id) {
+        toast.error("再度ログインし、現在の所属を確認してください。");
+        return;
+      }
+      const res = await fetch("/api/emails/invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({
+          mode, organization_id: orgId,
+          ...(row ? { invitation_id: row.id } :
+            { email: inviteEmail.trim(), role: inviteRole, ...invitePermissions }),
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.ok) {
+        toast.error(result.error || "招待を確認できませんでした。");
+        return;
+      }
+      if (result.sent) toast.success("招待メールを送信しました。");
+      else {
+        setSharingId(result.invitationId);
+        if (result.warning) toast.warning(result.warning);
+        else toast.success("招待URLを発行しました。招待中の一覧からコピーできます。");
+      }
+      if (!row) {
+        setModalOpen(false);
+        setInviteEmail("");
+        setInviteRole("member");
+        setInvitePermissions(DEFAULT_PERMISSIONS);
+      }
+    } catch {
+      toast.error("招待結果を確認できませんでした。再試行の前に招待中の一覧をご確認ください。");
+    } finally {
+      await loadLists();
+      setPendingId(null);
+      setInviteSubmitting(false);
+      posting.current = false;
+    }
+  };
+
+  const handleCancelInvite = async (row: InvitationRow) => {
+    if (posting.current || !mayUseInvitation(actor, row) ||
+      !window.confirm(`${row.email} への招待を取り消しますか？ 共有済みのリンクは無効になります。`)) return;
+    posting.current = true;
+    setPendingId(row.id);
+    try {
+      const { data, error } = await supabase.from("club_invitations")
+        .delete().eq("organization_id", orgId).eq("id", row.id)
+        .eq("token", row.token).select("id").maybeSingle();
+      if (error || !data) toast.error("取り消しできませんでした。最新の一覧をご確認ください。");
+      else toast.success("招待を取り消しました。");
+    } catch {
+      toast.error("取り消しの結果を確認できませんでした。");
+    } finally {
+      await loadLists();
+      setPendingId(null);
+      posting.current = false;
+    }
+  };
+
+  const urlFor = (row: InvitationRow) => `${window.location.origin}/invite/${encodeURIComponent(row.token)}`;
+  const copyInvitation = async (row: InvitationRow) => {
+    try {
+      await navigator.clipboard.writeText(urlFor(row));
+      toast.success("招待URLをコピーしました。招待した本人にだけ共有してください。");
+    } catch {
+      setSharingId(row.id);
+      toast.info("下の招待URLを選択してコピーしてください。");
+    }
+  };
 
   return (
     <div className="p-6 lg:p-10 max-w-3xl mx-auto w-full">
@@ -408,19 +423,21 @@ export default function ClubMembersSettingsPage() {
           type="button"
           variant="primary"
           className="shrink-0 inline-flex items-center gap-2"
-          onClick={() => {
-            if (activeRole !== "owner" && inviteRole === "owner") {
-              setInviteRole("admin");
-            }
-            setInvitePermissions(DEFAULT_PERMISSIONS);
-            setModalOpen(true);
-          }}
+          onClick={() => setModalOpen(true)}
+          disabled={Boolean(pendingId)}
         >
           <UserPlus className="w-4 h-4" aria-hidden="true" />
           メンバーを招待
         </Button>
       </div>
 
+      {listError && (
+        <div role="alert" className="mb-4 rounded border border-rule p-3 text-sm text-seal">
+          一部の情報を取得できませんでした。
+          <button className="font-bold underline" onClick={() => void loadLists()}>一覧を再読み込み</button>
+        </div>
+      )}
+      {isDelegated && <p className="mb-4 text-sm">一般部員を招待できます。権限の変更は代表者か一般管理者に依頼してください。</p>}
       <section className="mb-10">
         <h2 className="text-lg font-bold text-ink mb-3">
           現在のメンバー
@@ -440,6 +457,10 @@ export default function ClubMembersSettingsPage() {
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                     <span className="font-medium text-ink">
                       {displayNameForUser(m.user_id)}
+                      {isSelf(m) && "（自分）"}
+                      {profilesByUserId[m.user_id]?.email && profilesByUserId[m.user_id]?.email !== displayNameForUser(m.user_id) && (
+                        <span className="ml-2 text-xs font-normal text-graphite/70">{profilesByUserId[m.user_id].email}</span>
+                      )}
                       {m.title && (
                         <span className="ml-1.5 text-xs font-normal text-graphite/70">
                           （{m.title}）
@@ -456,22 +477,23 @@ export default function ClubMembersSettingsPage() {
                     ).map((key) => (
                       <Badge
                         key={`${m.id}-${key}`}
-                        variant={m[key] ? "primary" : "default"}
+                        variant={permissionEnabled(m.role, key, m[key]) ? "primary" : "default"}
                       >
-                        {permissionLabel(key, m[key])}
+                        {permissionLabel(key, permissionEnabled(m.role, key, m[key]))}
                       </Badge>
                     ))}
                   </div>
-                  <div className="flex justify-end">
+                  {canEdit(m) && <div className="flex justify-end">
+
                     <Button
                       type="button"
                       variant="outlineMuted"
                       size="sm"
                       onClick={() => openEditModal(m)}
                     >
-                      権限を編集
+                      {isSelf(m) ? "役職を編集" : "権限を編集"}
                     </Button>
-                  </div>
+                  </div>}
                 </li>
               ))}
             </ul>
@@ -501,15 +523,27 @@ export default function ClubMembersSettingsPage() {
                     </p>
                     <RoleTag role={inv.role} />
                   </div>
-                  <Button
-                    type="button"
-                    variant="outlineMuted"
-                    className="shrink-0"
-                    disabled={cancelingId === inv.id}
-                    onClick={() => handleCancelInvite(inv.id)}
-                  >
-                    {cancelingId === inv.id ? "処理中..." : "キャンセル"}
-                  </Button>
+                  {mayUseInvitation(actor, inv) && (
+                    <div className="flex flex-col items-end gap-2">
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="button" variant="outlineMuted" size="sm" disabled={Boolean(pendingId)} onClick={() => void copyInvitation(inv)}>
+                          URLをコピー
+                        </Button>
+                        <Button type="button" variant="outlineMuted" size="sm" disabled={Boolean(pendingId)} onClick={() => void invite("resend", inv)}>
+                          {pendingId === inv.id ? "処理中…" : "メール再送"}
+                        </Button>
+                        <Button type="button" variant="outlineMuted" size="sm" disabled={Boolean(pendingId)} onClick={() => void handleCancelInvite(inv)}>
+                          招待を取り消す
+                        </Button>
+                      </div>
+                      {sharingId === inv.id && (
+                        <label className="w-full text-xs text-ink">
+                          招待された本人にだけ共有してください
+                          <Input readOnly className="w-full" value={urlFor(inv)} onFocus={(e) => e.target.select()} />
+                        </label>
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -524,7 +558,7 @@ export default function ClubMembersSettingsPage() {
           onClick={() => !inviteSubmitting && setModalOpen(false)}
         >
           <div
-            className="bg-paper rounded-lg shadow-xl max-w-md w-full p-6 border border-rule"
+            className="bg-paper rounded-lg shadow-xl max-h-[90dvh] overflow-y-auto max-w-md w-full p-6 border border-rule"
             role="dialog"
             aria-modal="true"
             aria-labelledby="invite-modal-title"
@@ -536,9 +570,13 @@ export default function ClubMembersSettingsPage() {
             >
               メンバーを招待
             </h2>
-            <form onSubmit={handleSendInvite} className="space-y-4">
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              const button = (e.nativeEvent as SubmitEvent).submitter;
+              void invite(button?.getAttribute("value") === "link" ? "link" : "create");
+            }} className="space-y-4">
               <p className="rounded-md border border-rule border-l-4 border-l-ink bg-mist px-3 py-2 text-sm text-ink">
-                ※招待する相手が、すでにProofLoopにアカウント登録（サインアップ）していることを確認してください。
+                招待先のアドレスで本人確認を済ませた方が参加できます。未登録の方は招待URLから新規登録できます。
               </p>
               <div>
                 <label
@@ -567,56 +605,20 @@ export default function ClubMembersSettingsPage() {
                 <select
                   id="invite-role"
                   value={inviteRole}
-                  onChange={(e) =>
-                    setInviteRole(e.target.value as OrganizationMemberRole)
-                  }
+                  disabled={!isOwner}
+                  onChange={(e) => setInviteRole(e.target.value as OrganizationMemberRole)}
                   className="w-full border border-rule rounded-md px-3 py-2 bg-paper text-graphite"
                 >
-                  <option value="admin">Admin（一般管理者）</option>
-                  <option value="owner" disabled={activeRole !== "owner"}>
-                    Owner（代表者）— 代表者のみ
-                  </option>
+                  <option value="member">Member（一般部員）</option>
+                  {isOwner && <option value="admin">Admin（一般管理者）</option>}
+                  {isOwner && <option value="owner">Owner（代表者）</option>}
                 </select>
                 <p className="text-xs text-graphite/70 mt-2 leading-relaxed">
-                  <strong>Owner</strong>
-                  ：団体の代表として、全ての管理機能と他の代表者の招待が可能です。
-                  <br />
-                  <strong>Admin</strong>
-                  ：入会応募者・メッセージ・イベント等の日常運用が可能です。代表者の招待は代表者のみが行えます。
+                  {roleHint(inviteRole)}
                 </p>
-                {activeRole !== "owner" && (
-                  <p className="text-xs text-ink font-bold mt-2">
-                    あなたは Admin のため、Owner
-                    の招待は送信できません（代表者のみ）。
-                  </p>
-                )}
               </div>
-              <div>
-                <p className="block text-sm font-bold text-ink mb-1">
-                  付与する詳細権限
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {PERMISSION_LABELS.map((perm) => (
-                    <label
-                      key={perm.key}
-                      className="inline-flex items-center gap-2 rounded border border-rule px-3 py-2 text-sm text-graphite"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={invitePermissions[perm.key]}
-                        onChange={(e) =>
-                          setInvitePermissions((prev) => ({
-                            ...prev,
-                            [perm.key]: e.target.checked,
-                          }))
-                        }
-                      />
-                      {perm.label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="flex gap-2 justify-end pt-2">
+              {!isDelegated && <PermissionFields actor={actor} role={inviteRole} permissions={invitePermissions} onChange={setInvitePermissions} />}
+              <div className="flex flex-wrap gap-2 justify-end pt-2">
                 <Button
                   type="button"
                   variant="outlineMuted"
@@ -625,9 +627,13 @@ export default function ClubMembersSettingsPage() {
                 >
                   閉じる
                 </Button>
+                <Button type="submit" value="link" size="sm" variant="outlineMuted" disabled={inviteSubmitting}>
+                  URLのみ発行
+                </Button>
                 <Button
                   type="submit"
                   variant="primary"
+                  size="sm"
                   disabled={inviteSubmitting}
                 >
                   {inviteSubmitting ? "送信中..." : "招待を送信"}
@@ -645,7 +651,7 @@ export default function ClubMembersSettingsPage() {
           onClick={() => !editSubmitting && setEditingMember(null)}
         >
           <div
-            className="bg-paper rounded-lg shadow-xl max-w-md w-full p-6 border border-rule"
+            className="bg-paper rounded-lg shadow-xl max-h-[90dvh] overflow-y-auto max-w-md w-full p-6 border border-rule"
             role="dialog"
             aria-modal="true"
             aria-labelledby="member-edit-modal-title"
@@ -655,29 +661,39 @@ export default function ClubMembersSettingsPage() {
               id="member-edit-modal-title"
               className="text-lg font-bold text-ink mb-4"
             >
-              権限を編集
+              {isSelf(editingMember) ? "役職を編集" : "権限を編集"}
             </h2>
             <p className="text-sm text-graphite mb-3">
               {displayNameForUser(editingMember.user_id)}
             </p>
-            <form onSubmit={handleSaveMemberPermissions} className="space-y-4">
-              <div>
-                <label className="block text-sm font-bold text-ink mb-1">
-                  権限
-                </label>
-                <select
-                  value={editRole}
-                  onChange={(e) =>
-                    setEditRole(e.target.value as OrganizationMemberRole)
-                  }
-                  className="w-full border border-rule rounded-md px-3 py-2 bg-paper text-graphite"
-                >
-                  <option value="admin">Admin（一般管理者）</option>
-                  <option value="owner" disabled={activeRole !== "owner"}>
-                    Owner（代表者）— 代表者のみ
-                  </option>
-                </select>
+            {stale && (
+              <div role="alert" className="mb-4 border border-rule p-3 text-sm text-seal">
+                {latest ? "他の担当者が変更しました。入力内容を残しています。最新の設定を確認してください。" : "所属が解除されたため保存できません。"}
+                {latest && canEdit(latest) && (
+                  <button type="button" className="block underline" onClick={() => openEditModal(latest)}>
+                    入力を破棄して最新の設定を読み込む
+                  </button>
+                )}
               </div>
+            )}
+            <form onSubmit={(e) => { e.preventDefault(); if (!stale) void changeMember(editingMember, false); }} className="space-y-4">
+              {!isSelf(editingMember) && (
+                <div>
+                  <label htmlFor="edit-role" className="block text-sm font-bold text-ink mb-1">権限</label>
+                  <select
+                    id="edit-role"
+                    value={editRole}
+                    disabled={!isOwner}
+                    onChange={(e) => setEditRole(e.target.value as OrganizationMemberRole)}
+                    className="w-full border border-rule rounded-md px-3 py-2 bg-paper text-graphite"
+                  >
+                    <option value="member">Member（一般部員）</option>
+                    {isOwner && <option value="admin">Admin（一般管理者）</option>}
+                    {isOwner && <option value="owner">Owner（代表者）</option>}
+                  </select>
+                  <p className="mt-1 text-xs">{roleHint(editRole)}</p>
+                </div>
+              )}
               <div>
                 <label
                   htmlFor="edit-title"
@@ -705,35 +721,15 @@ export default function ClubMembersSettingsPage() {
                   ))}
                 </datalist>
                 <p className="mt-1 text-xs text-graphite/70">
-                  権限（Admin/Owner）とは別に、団体内での呼び名を自由に記録できます。
+                  団体内での呼び名を記録できます。役職名の変更は権限に影響しません。
                 </p>
               </div>
-              <div>
-                <p className="block text-sm font-bold text-ink mb-1">
-                  詳細権限
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {PERMISSION_LABELS.map((perm) => (
-                    <label
-                      key={`edit-${perm.key}`}
-                      className="inline-flex items-center gap-2 rounded border border-rule px-3 py-2 text-sm text-graphite"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={editPermissions[perm.key]}
-                        onChange={(e) =>
-                          setEditPermissions((prev) => ({
-                            ...prev,
-                            [perm.key]: e.target.checked,
-                          }))
-                        }
-                      />
-                      {perm.label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="flex gap-2 justify-end pt-2">
+              {!isSelf(editingMember) && <PermissionFields actor={actor} role={editRole} permissions={editPermissions} onChange={setEditPermissions} />}
+              {isOwner && !isSelf(editingMember) && (
+                <button type="button" className="text-sm text-seal underline" disabled={editSubmitting || Boolean(stale)}
+                  onClick={() => void changeMember(editingMember, true)}>所属を解除</button>
+              )}
+              <div className="flex flex-wrap gap-2 justify-end pt-2">
                 <Button
                   type="button"
                   variant="outlineMuted"
@@ -745,7 +741,7 @@ export default function ClubMembersSettingsPage() {
                 <Button
                   type="submit"
                   variant="primary"
-                  disabled={editSubmitting}
+                  disabled={editSubmitting || Boolean(stale)}
                 >
                   {editSubmitting ? "保存中..." : "保存"}
                 </Button>
@@ -755,5 +751,42 @@ export default function ClubMembersSettingsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+
+function roleHint(role: OrganizationMemberRole) {
+  if (role === "owner") return "全権限があり、代表者・一般管理者の任命と所属解除ができます。";
+  if (role === "admin") return "日常業務と一般部員の管理ができます。会計・財務は個別に許可します。";
+  return "担当する業務のみ許可してください。役割の変更は代表者が行います。";
+}
+
+function permissionEnabled(role: string, key: keyof OrganizationMemberPermissions, flag: boolean) {
+  return role === "owner" || (role === "admin" && key !== "can_manage_finance") || flag;
+}
+
+function PermissionFields({ actor, role, permissions, onChange }: {
+  actor: InviteActor;
+  role: OrganizationMemberRole;
+  permissions: OrganizationMemberPermissions;
+  onChange: (next: OrganizationMemberPermissions) => void;
+}) {
+  return (
+    <fieldset>
+      <legend className="block text-sm font-bold text-ink mb-1">詳細権限</legend>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {PERMISSION_LABELS.map(({ key, label }) => (
+          <label key={key} className="inline-flex items-center gap-2 rounded border border-rule px-3 py-2 text-sm text-graphite">
+            <input
+              type="checkbox"
+              checked={permissionEnabled(role, key, permissions[key])}
+              disabled={permissionEnabled(role, key, false) || (!actor.finance && key === "can_manage_finance")}
+              onChange={(e) => onChange({ ...permissions, [key]: e.target.checked })}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }

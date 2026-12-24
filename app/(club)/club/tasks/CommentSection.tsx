@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { Button, Textarea } from "@/components/ui";
@@ -12,6 +12,7 @@ type Props = {
   memberNameById: Record<string, string>;
   onCommentAdded: () => void;
   readOnly?: boolean;
+  refreshVersion?: number;
 };
 
 export default function CommentSection({
@@ -19,19 +20,22 @@ export default function CommentSection({
   memberNameById,
   onCommentAdded,
   readOnly = false,
+  refreshVersion = 0,
 }: Props) {
   const [items, setItems] = useState<CommentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [newBody, setNewBody] = useState("");
   const [posting, setPosting] = useState(false);
 
+  const request = useRef(0);
   const load = useCallback(async () => {
-    setLoading(true);
+    const current = ++request.current;
     const { data, error } = await supabase
       .from("task_comments")
       .select("id, task_id, organization_id, author_id, body, created_at")
       .eq("task_id", taskId)
       .order("created_at", { ascending: false });
+    if (current !== request.current) return;
     setLoading(false);
     if (error) {
       console.error("comments fetch error:", error);
@@ -43,11 +47,11 @@ export default function CommentSection({
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshVersion]);
 
   const handlePost = async () => {
     const body = newBody.trim();
-    if (!body) return;
+    if (!body || posting || readOnly) return;
     setPosting(true);
     const { error } = await supabase.from("task_comments").insert({
       task_id: taskId,

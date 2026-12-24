@@ -45,6 +45,32 @@ function Management() {
   </section>;
 }
 
+type ClubInvite={token:string;club_name:string;club_role:string};
+function IncomingInvitations(){
+  const [inbox,setInbox]=useState<ClubInvite[]>([]);
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    let active=true, seq=0;
+    const refresh=async()=>{
+      if(document.hidden)return;
+      const n=++seq;
+      try{
+        const {data,error}=await supabase.rpc("my_club_invites_v86");
+        if(error)throw error;
+        if(active && n===seq){setInbox(data??[]);setFailed(false);}
+      }catch{if(active && n===seq)setFailed(true);}
+    };
+    void refresh();
+    const timer=setInterval(refresh,30000);
+    window.addEventListener("focus",refresh);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener("focus",refresh);};
+  },[]);
+  if(failed)return <p className="p-3 text-sm text-seal">届いた招待を確認できません。自動で再試行します。</p>;
+  return <>{inbox.map(i=><MenuRow key={i.token} label={(i.club_name||"団体")+"からの招待"} icon={Mail}
+    href={"/invite/"+encodeURIComponent(i.token)}
+    detail={(i.club_role==="owner"?"代表":i.club_role==="admin"?"管理者":"部員")+"としての参加を確認する"}/>)}</>;
+}
+
 export default function HomePage(){
   const [screen,setScreen]=useState<Screen>({kind:"loading"});
   const [reload,refresh]=useState(0);
@@ -131,9 +157,10 @@ export default function HomePage(){
             <h2 className="font-bold text-ink">所属団体</h2>
             <Link href="/mypage/applications#members" className="text-ink text-xs font-bold hover:underline">所属一覧を見る</Link>
           </div>
+          <IncomingInvitations key={screen.id}/>
           {clubs===null?<p className={hint+" p-4"}>所属情報を確認できません。</p>:hasClubs?
-            <div className="divide-y divide-rule/60">{clubs.map(m=><MenuRow key={m.membershipId} icon={LayoutDashboard} label={m.organization?.name?.trim()||"所属団体"} href={"/club/dashboard?orgId="+encodeURIComponent(m.organizationId)} detail={(m.role==="owner"?"代表":m.role==="admin"?"管理担当":"メンバー")+"　団体の管理画面を開く"}/>)}</div>
-            :<div className="p-4"><p className={hint}>{profile?.admin ? "実際の所属団体はありません。上の「ProofLoop運営」で団体機能を試せます。" : "所属団体はまだありません。興味のある団体やイベントを探してみましょう。"}</p><div className="flex gap-2 mt-3 flex-wrap"><Link className={action} href="/search"><Search size={15} aria-hidden/>団体を探す</Link><Link className={action} href="/schedule"><CalendarDays size={15} aria-hidden/>イベントを探す</Link></div></div>}
+            <div className="divide-y divide-rule/60">{clubs.map(m=><MenuRow key={m.membershipId} icon={LayoutDashboard} label={m.organization?.name?.trim()||"所属団体"} href={"/club/dashboard?orgId="+encodeURIComponent(m.organizationId)} detail={(m.role==="owner"?"代表":m.role==="admin"?"管理担当":"メンバー")+"　団体の共同管理を開く"}/>)}</div>
+            :<div className="p-4"><p className={hint}>{profile?.admin ? "所属団体はありません。実際の団体で共同作業するには、代表からの招待を承諾してください。運営の検証画面は別データです。" : "所属団体はまだありません。興味のある団体やイベントを探してみましょう。"}</p><div className="flex gap-2 mt-3 flex-wrap"><Link className={action} href="/search"><Search size={15} aria-hidden/>団体を探す</Link><Link className={action} href="/schedule"><CalendarDays size={15} aria-hidden/>イベントを探す</Link></div></div>}
           <div className="border-t border-rule/60"><MenuRow href="/mypage/applications#manage" icon={FileCheck2} label="団体の登録・管理者申請" detail={pending?("審査中の申請が"+pending+"件あります"):"団体を運営する方はこちら"}/></div>
         </section>
         <section className={panel}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useClubSync } from "@/lib/clubSync";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, Plus, Trash2 } from "lucide-react";
@@ -100,6 +101,7 @@ export default function ClubSchedulePage() {
   useEffect(() => {
     if (orgId) loadPolls();
   }, [orgId, loadPolls]);
+  useClubSync(orgId,"schedule",loadPolls);
 
   const resetForm = () => {
     setTitle("");

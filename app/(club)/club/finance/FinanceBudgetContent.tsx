@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { Button, Input } from "@/components/ui";
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
-import type { FinanceBudget, FinanceCategory, FinanceKind, FinancePeriod } from "@/lib/finance/types";
+import type { FinanceCategory, FinanceKind } from "@/lib/finance/types";
+import { useFinanceData, reportWriteError } from "./useFinanceData";
 
 const CATEGORY_KINDS: FinanceKind[] = ["income", "expense"];
 const CATEGORY_KIND_LABEL: Record<FinanceKind, string> = {
@@ -15,11 +16,13 @@ const CATEGORY_KIND_LABEL: Record<FinanceKind, string> = {
   expense: "支出",
 };
 
-function toPlannedAmount(raw: string): number {
-  const n = Math.round(Number(raw));
-  if (!Number.isFinite(n) || n < 0) return 0;
-  return n;
-}
+type Draft = {
+  category: FinanceCategory;
+  periodId: string;
+  id: string | null;
+  revision: number | null;
+  amount: string;
+};
 
 export default function FinanceBudgetContent() {
   const {
@@ -30,90 +33,66 @@ export default function FinanceBudgetContent() {
     isReady,
   } = useClubOrganization();
 
-  const [canManage, setCanManage] = useState(false);
-  const [period, setPeriod] = useState<FinancePeriod | null>(null);
-  const [categories, setCategories] = useState<FinanceCategory[]>([]);
-  const [amounts, setAmounts] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
+  const { period, categories: allCategories, budgets, canManage, loading, failed, warning, load } = useFinanceData(orgId, "budget");
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!orgId) return;
-    setLoading(true);
-
-    const { data: sess } = await supabase.auth.getSession();
-    const uid = sess.session?.user?.id ?? null;
-    let manage = false;
-    if (uid) {
-      const { data: mem } = await supabase
-        .from("organization_members")
-        .select("can_manage_finance")
-        .eq("organization_id", orgId)
-        .eq("user_id", uid)
-        .maybeSingle();
-      manage = !!(mem as { can_manage_finance?: boolean } | null)?.can_manage_finance;
+  const busy = useRef(false);
+  const changes = Object.values(drafts);
+  const byCategory = new Map(budgets.map(b => [b.category_id, b]));
+  const active = allCategories.filter(c => !c.is_archived);
+  // Keep a draft visible even when someone archives its category.
+  const categories = [...active, ...changes.filter(d => !active.some(c => c.id === d.category.id)).map(d => d.category)];
+  const stale = (draft: Draft) => {
+    const current = byCategory.get(draft.category.id);
+    return period?.id !== draft.periodId || !active.some(c => c.id === draft.category.id)
+      || (current?.id ?? null) !== draft.id || (current?.pl_revision ?? null) !== draft.revision;
+  };
+  const discard = (id: string) => setDrafts(prev => {
+    const next = { ...prev };
+    delete next[id];
+    return next;
+  });
+  const change = (category: FinanceCategory, amount: string) => {
+    if (!period || busy.current) return;
+    const row = byCategory.get(category.id);
+    if (amount === String(row?.planned_amount ?? "")) {
+      discard(category.id);
+      return;
     }
-    setCanManage(manage);
-
-    const { data: periods } = await supabase
-      .from("finance_periods")
-      .select("*")
-      .eq("organization_id", orgId)
-      .order("starts_on", { ascending: false });
-    const activePeriod = (periods?.[0] as FinancePeriod) ?? null;
-    setPeriod(activePeriod);
-
-    const { data: cats } = await supabase
-      .from("finance_categories")
-      .select("*")
-      .eq("organization_id", orgId)
-      .eq("is_archived", false)
-      .order("sort_order", { ascending: true });
-    setCategories((cats as FinanceCategory[]) ?? []);
-
-    if (activePeriod) {
-      const { data: buds } = await supabase
-        .from("finance_budgets")
-        .select("*")
-        .eq("period_id", activePeriod.id);
-      const map: Record<string, string> = {};
-      ((buds as FinanceBudget[]) ?? []).forEach((b) => {
-        map[b.category_id] = String(b.planned_amount);
-      });
-      setAmounts(map);
-    } else {
-      setAmounts({});
-    }
-
-    setLoading(false);
-  }, [orgId]);
-
-  useEffect(() => {
-    if (orgId) load();
-  }, [orgId, load]);
+    setDrafts(prev => ({
+      ...prev,
+      [category.id]: {
+        ...(prev[category.id] ?? {
+          category, periodId: period.id, id: row?.id ?? null, revision: row?.pl_revision ?? null,
+        }),
+        amount,
+      },
+    }));
+  };
 
   const handleSave = async () => {
-    if (!orgId || !period) return;
+    if (!orgId || !period || period.is_closed || !canManage || busy.current || failed || !changes.length || changes.some(stale)) return;
+    const rows = changes.map(d => ({
+      category_id: d.category.id, id: d.id, revision: d.revision, amount: Number(d.amount),
+    }));
+    if (rows.some(r => !Number.isInteger(r.amount) || r.amount < 0 || r.amount > 2147483647)) {
+      toast.error("予算は0以上の整数で入力してください。");
+      return;
+    }
+    busy.current = true;
     setSaving(true);
     try {
-      const rows = categories.map((cat) => ({
-        organization_id: orgId,
-        period_id: period.id,
-        category_id: cat.id,
-        kind: cat.kind,
-        planned_amount: toPlannedAmount(amounts[cat.id] ?? ""),
-      }));
-      if (rows.length > 0) {
-        const { error } = await supabase
-          .from("finance_budgets")
-          .upsert(rows, { onConflict: "period_id,category_id" });
-        if (error) throw error;
-      }
+      const { error } = await supabase.rpc("pl_finance_save_budgets", {
+        p_org: orgId, p_period: period.id, p_rows: rows,
+      });
+      if (error) throw error;
       toast.success("予算を保存しました");
-      await load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "保存に失敗しました");
+      setDrafts({});
+    } catch (error) {
+      reportWriteError(error);
     } finally {
+      await load();
+      busy.current = false;
       setSaving(false);
     }
   };
@@ -144,6 +123,8 @@ export default function FinanceBudgetContent() {
 
   return (
     <div className="p-6 md:p-10">
+      {warning}
+      {period?.is_closed && <p className="text-sm mb-4">締め済みのため閲覧のみです。</p>}
       <div className="mb-6">
         <Link
           href={`/club/finance?orgId=${orgId}`}
@@ -162,7 +143,7 @@ export default function FinanceBudgetContent() {
         )}
       </div>
 
-      {!period ? (
+      {!period && failed ? null : !period ? (
         <div className="rounded-lg border border-rule bg-mist p-6 text-center">
           <p className="text-ink font-medium">会計はまだ初期設定されていません</p>
           <p className="text-graphite text-sm mt-1">会計担当が「会計・財務」ページに最初にアクセスすると自動で初期設定されます。</p>
@@ -177,20 +158,27 @@ export default function FinanceBudgetContent() {
                   {categories
                     .filter((c) => c.kind === kind)
                     .map((cat) => (
-                      <div key={cat.id} className="flex items-center justify-between gap-3">
+                      <div key={cat.id} className="flex flex-wrap items-center justify-between gap-3">
                         <span className="text-sm text-ink">{cat.name}</span>
                         <div className="flex items-center gap-1 shrink-0">
                           <span className="text-xs text-graphite">¥</span>
                           <Input
                             type="number"
-                            value={amounts[cat.id] ?? ""}
-                            onChange={(e) =>
-                              setAmounts((prev) => ({ ...prev, [cat.id]: e.target.value }))
-                            }
-                            disabled={!canManage}
+                            aria-label={cat.name}
+                            min={0}
+                            value={drafts[cat.id]?.amount ?? String(byCategory.get(cat.id)?.planned_amount ?? "")}
+                            onChange={(e) => change(cat, e.target.value)}
+                            disabled={!canManage || saving || period.is_closed}
                             className="text-sm text-right font-numeric tabular-nums w-32"
                           />
                         </div>
+                        {drafts[cat.id] && stale(drafts[cat.id]) && (
+                          <div role="alert" className="basis-full text-sm text-seal">
+                            他の担当者による変更があります。
+                            最新の金額 {byCategory.get(cat.id)?.planned_amount?.toLocaleString("ja-JP") ?? "未登録"}
+                            <button className="ml-2 underline" onClick={() => discard(cat.id)} disabled={saving}>入力を取り消して最新に戻す</button>
+                          </div>
+                        )}
                       </div>
                     ))}
                   {categories.filter((c) => c.kind === kind).length === 0 && (
@@ -202,7 +190,7 @@ export default function FinanceBudgetContent() {
           </div>
 
           {canManage && (
-            <Button variant="primary" onClick={handleSave} disabled={saving}>
+            <Button variant="primary" onClick={handleSave} disabled={saving || failed || period.is_closed || !changes.length || changes.some(stale)}>
               {saving ? "保存中..." : "保存"}
             </Button>
           )}

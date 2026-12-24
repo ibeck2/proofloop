@@ -12,6 +12,7 @@ import {
   CartesianGrid,
   Tooltip,
 } from "recharts";
+import { useClubSync } from "@/lib/clubSync";
 import { supabase } from "@/lib/supabase";
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
 import { COLORS, DARK_COLORS } from "@/lib/design/tokens";
@@ -79,6 +80,7 @@ export default function ClubDashboardContent() {
 
 function ClubDashboardForOrganization() {
   const {
+    access,
     loading: ctxLoading,
     activeOrgId: orgId,
     activeOrgName,
@@ -185,6 +187,7 @@ function ClubDashboardForOrganization() {
     if (orgId && isReady) loadStats();
   }, [orgId, isReady, loadStats]);
 
+  useClubSync(orgId,"applications",loadStats);
   const welcomeTitle = activeOrgName
     ? `${activeOrgName} 管理ページへようこそ`
     : ctxLoading
@@ -245,13 +248,21 @@ function ClubDashboardForOrganization() {
         </div>
         <Link
           className="inline-flex items-center justify-center gap-2 bg-ink hover:bg-ink/90 text-paper px-6 py-3 rounded shadow-sm transition-all hover:shadow-md whitespace-nowrap font-bold text-sm font-body"
-          href={withOrgQuery("/club/events?new=1")}
+          href={withOrgQuery(access?.posts?"/club/events?new=1":"/club/events")}
         >
           <Plus className="w-5 h-5" aria-hidden="true" />
-          新しい新歓イベントを登録する
+          {access?.posts?"新しい新歓イベントを登録する":"イベントに参加する"}
         </Link>
       </div>
 
+      <nav aria-label="よく使う機能" className="flex flex-wrap gap-2 mb-6">
+        {[
+          ["/club/tasks","共有タスク"],["/club/schedule","日程調整"],["/club/events","イベント・予約"],
+          ["/club/finance",access?.finance?"会計を記録":"会計を見る"],
+          ...(access?.recruit?[["/club/ats","応募・選考"]]:[]),
+          ["/club/settings/members",access?.people?"招待・権限":"部員名簿"]
+        ].map(([url,label])=><Link key={url} className="bg-paper border border-rule rounded px-4 py-3 font-bold text-sm hover:bg-mist" href={withOrgQuery(url)}>{label}</Link>)}
+      </nav>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
         <div className="bg-paper p-8 rounded shadow-sm border border-rule">
           <h3 className="text-graphite/70 font-medium text-sm mb-2 font-body">
@@ -351,10 +362,10 @@ function ClubDashboardForOrganization() {
             口コミ・レビュー管理へ
           </Link>
           <Link
-            href={withOrgQuery("/club/messages")}
+            href={withOrgQuery(access?.recruit?"/club/messages":"/club/tasks")}
             className="block w-full py-2 mt-2 text-center text-sm font-bold text-ink border border-rule rounded hover:bg-mist transition-colors font-body"
           >
-            メッセージへ
+            {access?.recruit?"メッセージへ":"タスク管理へ"}
           </Link>
         </div>
       </div>

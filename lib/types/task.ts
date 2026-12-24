@@ -2,6 +2,8 @@
 export type TaskStatus = "todo" | "in_progress" | "in_review" | "on_hold" | "done";
 
 export interface TaskRow {
+  /** DBが更新時に加算。旧データを表示できても版のないまま更新はしない。 */
+  pl_revision?: number;
   id: string;
   organization_id: string;
   title: string;

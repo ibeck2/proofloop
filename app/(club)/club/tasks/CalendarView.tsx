@@ -19,6 +19,7 @@ type Props = {
   onOpen: (task: TaskRow) => void;
   onDateRangeChange: (taskId: string, range: DateRange, edge: DragEdge) => void;
   isDragDisabled?: boolean;
+  onDragChange?: (active: boolean) => void;
 };
 
 function toDateOnly(iso: string): Date {
@@ -53,6 +54,7 @@ export default function CalendarView({
   onOpen,
   onDateRangeChange,
   isDragDisabled = false,
+  onDragChange,
 }: Props) {
   const [cursor, setCursor] = useState(() => {
     const now = new Date();
@@ -142,6 +144,7 @@ export default function CalendarView({
       const weekRow = e.currentTarget.closest(".cal-week") as HTMLElement | null;
       const dayWidthPx = weekRow ? weekRow.getBoundingClientRect().width / 7 : 0;
       e.currentTarget.setPointerCapture(e.pointerId);
+      onDragChange?.(true);
       setDrag({
         taskId,
         edge,
@@ -151,7 +154,7 @@ export default function CalendarView({
         originalRange: range,
       });
     },
-    [isDragDisabled, drag]
+    [isDragDisabled, drag, onDragChange]
   );
 
   const handlePointerMove = useCallback(
@@ -167,12 +170,13 @@ export default function CalendarView({
 
   const clearDrag = useCallback((taskId: string) => {
     setDrag(null);
+    onDragChange?.(false);
     setPreviewRanges((prev) => {
       const next = { ...prev };
       delete next[taskId];
       return next;
     });
-  }, []);
+  }, [onDragChange]);
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
