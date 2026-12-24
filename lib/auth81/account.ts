@@ -39,3 +39,9 @@ export function passwordActionError(code?: string) {
       return "処理を完了できませんでした。通信状態を確認して、もう一度お試しください。";
   }
 }
+
+// Only support an explicit in-app destination. Do not redirect to the query value.
+export function isClubRegistration(search: string) {
+  return new URLSearchParams(search).get("next") === "manage";
+}
+export const CLUB_REGISTRATION = "/mypage/applications#manage";

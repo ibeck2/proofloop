@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -19,6 +20,7 @@ import {
 type ClubOrganizationContextValue = {
   /** 読み込み中（メンバーシップ取得） */
   loading: boolean;
+  membershipStatus: "ready" | "signedOut" | "error";
   /** メンバーシップ一覧 */
   memberships: OrganizationMembership[];
   /** URL または先頭所属から解決した現在の団体 ID */
@@ -50,28 +52,38 @@ export function ClubOrganizationProvider({
   const [loading, setLoading] = useState(true);
   const [memberships, setMemberships] = useState<OrganizationMembership[]>([]);
 
+  const [membershipStatus, setMembershipStatus] = useState<"ready" | "signedOut" | "error">("ready");
+  const requestVersion = useRef(0);
+
   const refreshMemberships = useCallback(async () => {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const uid = session?.user?.id;
-    if (!uid) {
-      setMemberships([]);
-      setLoading(false);
-      return;
-    }
-    const { data, error } = await fetchMyOrganizationMemberships(supabase, uid);
-    if (error) {
-      console.error("organization_members fetch error:", error);
-      setMemberships([]);
-    } else {
+    const version = ++requestVersion.current;
+    try {
+      const { data: { session }, error: authError } = await supabase.auth.getSession();
+      if (version !== requestVersion.current) return;
+      if (authError) throw authError;
+      const uid = session?.user?.id;
+      if (!uid) {
+        setMemberships([]);
+        setMembershipStatus("signedOut");
+        return;
+      }
+      const { data, error } = await fetchMyOrganizationMemberships(supabase, uid);
+      if (version !== requestVersion.current) return;
+      if (error) throw error;
       setMemberships(data);
+      setMembershipStatus("ready");
+    } catch {
+      if (version !== requestVersion.current) return;
+      setMemberships([]);
+      setMembershipStatus("error");
+    } finally {
+      if (version === requestVersion.current) setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
-    refreshMemberships();
+    void refreshMemberships();
+    return () => { requestVersion.current++; };
   }, [refreshMemberships]);
 
   useEffect(() => {
@@ -120,8 +132,8 @@ export function ClubOrganizationProvider({
     const param = searchParams.get("orgId");
     const valid = param && memberships.some((m) => m.organizationId === param);
     if (!valid) {
-      const next = `${pathname}?orgId=${encodeURIComponent(first)}`;
-      router.replace(next);
+      const next = withOrgIdQuery(`${pathname}?${searchParams.toString()}${window.location.hash}`, first);
+      router.replace(next, { scroll: false });
     }
   }, [loading, memberships, pathname, router, searchParams]);
 
@@ -133,6 +145,7 @@ export function ClubOrganizationProvider({
   const value = useMemo<ClubOrganizationContextValue>(
     () => ({
       loading,
+      membershipStatus,
       memberships,
       activeOrgId,
       activeOrgName,
@@ -144,6 +157,7 @@ export function ClubOrganizationProvider({
     }),
     [
       loading,
+      membershipStatus,
       memberships,
       activeOrgId,
       activeOrgName,

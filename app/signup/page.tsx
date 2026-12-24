@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -9,6 +9,7 @@ import { z } from "zod";
 import { Mail, Repeat } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
+import { CLUB_REGISTRATION, isClubRegistration } from "@/lib/auth81/account";
 import { CLAIM_RETURN_KEY } from "@/lib/claims/returnUrl";
 import { SITE_URL } from "@/lib/site-url";
 import {
@@ -62,6 +63,8 @@ function isAllowedUniversityDomainFromEmail(email: string): boolean {
 
 export default function SignupPage() {
   const router = useRouter();
+  const [manage, setManage] = useState(false);
+  useEffect(() => { setManage(isClubRegistration(window.location.search)); }, []);
   const [tab, setTab] = useState<TabType>("student");
 
   // Student state
@@ -256,7 +259,12 @@ export default function SignupPage() {
               <p className="text-graphite text-sm mt-3">
                 本人確認のため、入力された大学のメールアドレス（{sentEmail}）に確認リンクを送信しました。リンクをクリックして本登録を完了してください。
               </p>
-              {claimReturnPath && (
+              {manage && (
+                <p className="text-graphite text-sm mt-4">
+                  本人確認が完了したら、<Link href={CLUB_REGISTRATION} className="text-ink font-bold underline">団体の登録・管理者申請</Link>から手続きを続けてください。
+                </p>
+              )}
+              {!manage && claimReturnPath && (
                 <p className="text-graphite text-sm mt-4 leading-relaxed">
                   団体ページの引き取り申請から来られた方は、登録完了後に{" "}
                   <Link href={claimReturnPath} className="text-ink font-bold hover:underline">
@@ -266,7 +274,7 @@ export default function SignupPage() {
                 </p>
               )}
               <div className="mt-8">
-                <Link href="/login" className="text-ink font-bold hover:underline">
+                <Link href={manage ? "/login?next=manage" : "/login"} className="text-ink font-bold hover:underline">
                   ログインへ
                 </Link>
               </div>
@@ -543,7 +551,7 @@ export default function SignupPage() {
 
           <p className="text-center text-graphite text-sm mt-8">
             すでにアカウントをお持ちの方は
-            <Link href="/login" className="text-ink font-bold hover:underline ml-1">
+            <Link href={manage ? "/login?next=manage" : "/login"} className="text-ink font-bold hover:underline ml-1">
               ログイン
             </Link>
           </p>

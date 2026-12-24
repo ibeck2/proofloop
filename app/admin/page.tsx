@@ -21,6 +21,12 @@ export default function AdminDashboardPage() {
   const menuItems: AdminMenuItem[] = useMemo(
     () => [
       {
+        href: "/admin/club-lab",
+        title: "ProofLoop運営",
+        description: "非公開で団体運営を試せます。代表・新歓・会計・一般の4役を切り替えられます。",
+        Icon: Users,
+      },
+      {
         href: "/admin/requests",
         title: "団体管理者リクエスト",
         description: "団体管理者申請の確認・承認・却下を行います。",

@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { CalendarDays, MapPin, Pencil, Trash2 } from "lucide-react";
 import { Input, Textarea, Button } from "@/components/ui";
@@ -17,18 +19,38 @@ type EventRow = {
 };
 
 export default function ClubEventsPage() {
-  const {
-    loading: ctxLoading,
-    activeOrgId: orgId,
-    hasNoMemberships,
-    isReady,
-  } = useClubOrganization();
+  const { loading, activeOrgId, membershipStatus, refreshMemberships, isReady } = useClubOrganization();
+  const query = useSearchParams();
+  if (loading) return <p role="status" className="p-6">読み込み中...</p>;
+  if (!isReady || !activeOrgId) {
+    return <section className="p-6 space-y-4">
+      <h2 className="font-bold text-xl">イベント管理</h2>
+      {membershipStatus === "signedOut" ? <Link href="/login" className="underline">ログインして所属団体を確認</Link> :
+        membershipStatus === "error" ? <p role="alert">所属情報を取得できませんでした。<button className="underline" onClick={()=>void refreshMemberships()}>再読み込み</button></p> :
+        <p>管理できる団体がありません。<Link href="/mypage/applications#manage" className="font-bold underline">団体の登録・管理者申請へ</Link></p>}
+      <Link href="/mypage" className="block underline">マイページに戻る</Link>
+    </section>;
+  }
+  return <EventManager key={activeOrgId} orgId={activeOrgId}
+    create={query.get("new") === "1" && query.get("orgId") === activeOrgId} />;
+}
 
-  const [userId, setUserId] = useState<string | null>(null);
+function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
+  const { activeOrgName, withOrgQuery } = useClubOrganization();
+  const router = useRouter();
+  const version = useRef(0);
+  const [listState,setListState] = useState<"loading" | "error" | "ready">("loading");
+  const [deleteError,setDeleteError] = useState(false);
   const [events, setEvents] = useState<EventRow[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(create);
+  useEffect(() => {
+    if (create) {
+      setShowForm(true);
+      router.replace(withOrgQuery("/club/events"), { scroll: false });
+    }
+  }, [create, router, withOrgQuery]);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [eventDate, setEventDate] = useState("");
@@ -49,29 +71,27 @@ export default function ClubEventsPage() {
   };
 
   const loadEvents = useCallback(async () => {
-    if (!orgId) return;
-    const { data, error } = await supabase
-      .from("events")
-      .select("id, organization_id, title, event_date, location, description, created_at")
-      .eq("organization_id", orgId)
-      .order("event_date", { ascending: true });
-    if (error) {
-      console.error("events fetch error:", error);
-      setEvents([]);
-    } else {
+    const request = ++version.current;
+    setListState("loading");
+    try {
+      const { data, error } = await supabase
+        .from("events")
+        .select("id, organization_id, title, event_date, location, description, created_at")
+        .eq("organization_id", orgId)
+        .order("event_date", { ascending: true });
+      if (request !== version.current) return;
+      if (error) throw error;
       setEvents((data as EventRow[]) ?? []);
+      setListState("ready");
+    } catch {
+      if (request === version.current) setListState("error");
     }
   }, [orgId]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (orgId) loadEvents();
-  }, [orgId, loadEvents]);
+    void loadEvents();
+    return () => { version.current++; };
+  }, [loadEvents]);
 
   const resetForm = () => {
     setTitle("");
@@ -95,7 +115,8 @@ export default function ClubEventsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!orgId || !title.trim() || !eventDate.trim()) {
+    if (submitting || deletingId) return;
+    if (!title.trim() || !eventDate.trim() || Number.isNaN(Date.parse(eventDate))) {
       setErrorMessage("タイトルと開催日時は必須です。");
       return;
     }
@@ -109,11 +130,12 @@ export default function ClubEventsPage() {
     };
     try {
       if (editingEventId) {
-        const { error } = await supabase
+        const { data, error } = await supabase
           .from("events")
           .update(payload)
-          .eq("id", editingEventId);
-        if (error) throw error;
+          .eq("id", editingEventId).eq("organization_id", orgId)
+          .select("id").maybeSingle();
+        if (error || !data) throw new Error("イベントの更新を確認できませんでした。");
         resetForm();
         loadEvents();
       } else {
@@ -135,14 +157,18 @@ export default function ClubEventsPage() {
   };
 
   const handleDelete = async (id: string) => {
+    if (submitting || deletingId) return;
     if (!confirm("このイベントを削除してもよろしいですか？")) return;
+    setDeleteError(false);
     setDeletingId(id);
     try {
-      const { error } = await supabase.from("events").delete().eq("id", id);
-      if (error) throw error;
+      const { data, error } = await supabase.from("events").delete()
+        .eq("id", id).eq("organization_id", orgId).select("id").maybeSingle();
+      if (error || !data) throw new Error("削除を確認できませんでした");
+      if (editingEventId === id) resetForm();
       loadEvents();
-    } catch (err) {
-      console.error("delete error:", err);
+    } catch {
+      setDeleteError(true);
     } finally {
       setDeletingId(null);
     }
@@ -159,28 +185,10 @@ export default function ClubEventsPage() {
     });
   };
 
-  if (ctxLoading) {
-    return (
-      <div className="p-6 lg:p-10">
-        <p className="text-graphite/70">読み込み中...</p>
-      </div>
-    );
-  }
-
-  if (hasNoMemberships || !isReady || !orgId) {
-    return (
-      <div className="p-6 lg:p-10">
-        <p className="text-graphite/70">
-          管理できる団体がありません。プロフィール編集から団体情報を作成すると、イベントを管理できるようになります。
-        </p>
-      </div>
-    );
-  }
-
   return (
     <div className="p-6 lg:p-10 max-w-4xl">
       <h2 className="text-2xl font-bold text-ink font-mincho mb-2">イベント管理</h2>
-      <p className="text-graphite/70 text-sm mb-6">団体のイベントを作成・管理できます。</p>
+      <p className="text-graphite/70 text-sm mb-6">{activeOrgName || "団体"}のイベントを作成・管理できます。</p>
 
       {!showForm ? (
         <Button
@@ -276,7 +284,7 @@ export default function ClubEventsPage() {
                     ? "更新する"
                     : "登録する"}
               </Button>
-              <Button type="button" variant="outlineMuted" onClick={resetForm}>
+              <Button type="button" variant="outlineMuted" disabled={submitting} onClick={resetForm}>
                 キャンセル
               </Button>
             </div>
@@ -286,9 +294,12 @@ export default function ClubEventsPage() {
 
       <div>
         <h3 className="text-lg font-bold text-ink mb-4">登録済みイベント</h3>
-        {events.length === 0 ? (
+        {deleteError && <p role="alert" className="text-seal mb-3">削除を確認できませんでした。<button type="button" className="underline" onClick={()=>{setDeleteError(false);void loadEvents();}}>一覧を再読み込み</button></p>}
+        {listState === "loading" ? <p role="status">読み込み中...</p> : listState === "error"
+          ? <p role="alert">イベントを取得できませんでした。<button className="underline" type="button" onClick={()=>void loadEvents()}>再読み込み</button></p>
+          : events.length === 0 ? (
           <p className="text-graphite/70 py-8 text-center border border-dashed border-rule rounded-lg">
-            イベントはまだ登録されていません。上のボタンから作成してください。
+            イベントはまだ登録されていません。
           </p>
         ) : (
           <div className="space-y-4">
@@ -318,7 +329,7 @@ export default function ClubEventsPage() {
                 <div className="flex flex-shrink-0 items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => startEdit(ev)}
+                    disabled={submitting || !!deletingId} onClick={() => startEdit(ev)}
                     aria-label="このイベントを編集"
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-ink hover:bg-mist rounded transition-colors"
                   >
@@ -328,7 +339,7 @@ export default function ClubEventsPage() {
                   <button
                     type="button"
                     onClick={() => handleDelete(ev.id)}
-                    disabled={deletingId === ev.id}
+                    disabled={submitting || !!deletingId}
                     aria-label="このイベントを削除"
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-graphite border border-rule hover:bg-mist rounded transition-colors disabled:opacity-50"
                   >

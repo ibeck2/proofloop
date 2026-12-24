@@ -8,9 +8,11 @@
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run",
-    "supabase:set-email-rate-limit": "node scripts/set-auth-rate-limit.js"
+    "supabase:set-email-rate-limit": "node scripts/set-auth-rate-limit.js",
+    "prebuild": "node scripts/club-lab-assets.mjs"
   },
   "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@hello-pangea/dnd": "^18.0.1",
     "@hookform/resolvers": "^3.9.0",
     "@supabase/supabase-js": "^2.98.0",

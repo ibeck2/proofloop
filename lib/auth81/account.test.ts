@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { claimReturnPath, loginTab, passwordActionError, passwordProblem } from "./account";
+import { isClubRegistration, claimReturnPath, loginTab, passwordActionError, passwordProblem } from "./account";
 
 describe("ProofLoop のアカウント", () => {
   test("運営・企業タブを明示して開ける", () => {
@@ -29,4 +29,11 @@ describe("ProofLoop のアカウント", () => {
     expect(passwordActionError("same_password")).toContain("異なる");
     expect(passwordActionError("weak_password")).toContain("組み合わせ");
   });
+});
+
+test("団体登録の継続は専用の指定だけで有効になる", () => {
+  expect(isClubRegistration("?tab=student&next=manage")).toBe(true);
+  expect(isClubRegistration("?next=https://example.invalid")).toBe(false);
+  expect(isClubRegistration("?next=members")).toBe(false);
+  expect(isClubRegistration("")).toBe(false);
 });

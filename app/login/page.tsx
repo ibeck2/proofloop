@@ -8,7 +8,7 @@ import Input from "@/components/ui/Input";
 import { AccountPanel, AdminEntry, labelStyle, linkStyle } from "@/components/auth81/AccountPanel";
 import { supabase } from "@/lib/supabase";
 import { CLAIM_RETURN_KEY } from "@/lib/claims/returnUrl";
-import { claimReturnPath, loginTab, type LoginTab } from "@/lib/auth81/account";
+import { CLUB_REGISTRATION, isClubRegistration, claimReturnPath, loginTab, type LoginTab } from "@/lib/auth81/account";
 
 const tabs = { student: "学生・団体", company: "企業", operator: "運営" };
 const labels = { student: "大学のメールアドレス", company: "法人メールアドレス", operator: "運営用メールアドレス" };
@@ -33,6 +33,7 @@ function consumeClaim() {
 
 export default function LoginPage() {
   const router = useRouter();
+  const [manage, setManage] = useState(false);
   const [tab, setTab] = useState<LoginTab>("student");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,6 +42,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     setTab(loginTab(window.location.search));
+    setManage(isClubRegistration(window.location.search));
   }, []);
 
   function changeTab(next: LoginTab) {
@@ -78,7 +80,7 @@ export default function LoginPage() {
       }
 
       if (tab === "student") {
-        const back = consumeClaim();
+        const back = manage ? CLUB_REGISTRATION : consumeClaim();
         if (back) router.replace(back);
         else router.push("/mypage");
         return;
@@ -107,6 +109,7 @@ export default function LoginPage() {
               {signedIn === "member" ? "このアカウントには運営管理者の権限がありません。" : "権限を確認できませんでした。マイページで再度ご確認ください。"}
             </p>
           )}
+          {manage && <Link href={CLUB_REGISTRATION} className={"block " + linkStyle}>団体の登録・管理者申請に戻る</Link>}
           <Link href="/mypage" className={linkStyle}>マイページへ</Link>
           {tab === "company" && <Link href="/companydashboard" className={"block " + linkStyle}>企業ページへ</Link>}
           <button type="button" className="block hover:underline" onClick={() => setSignedIn(null)}>別のアカウントでログイン</button>
@@ -133,6 +136,7 @@ export default function LoginPage() {
           <Link className={linkStyle} href="/account/password">初回パスワードを設定する</Link>
         </div>
       )}
+      {manage && tab === "student" && <p className="mb-4 text-sm">ログイン後、団体の登録・管理者申請に戻ります。</p>}
       <form key={tab} onSubmit={submit} className="space-y-5">
         <div>
           <label htmlFor={tab + "-email"} className={labelStyle}>{labels[tab]}</label>
@@ -151,7 +155,7 @@ export default function LoginPage() {
       </form>
       <div className="text-center space-y-4 mt-5">
         <Link className={linkStyle} href="/account/password?reset=1">パスワードを忘れた方・未設定の方</Link>
-        {tab === "student" && <p>アカウントをお持ちでない方は <Link href="/signup" className={linkStyle}>新規登録</Link></p>}
+        {tab === "student" && <p>アカウントをお持ちでない方は <Link href={manage ? "/signup?next=manage" : "/signup"} className={linkStyle}>新規登録</Link></p>}
       </div>
     </AccountPanel>
   );

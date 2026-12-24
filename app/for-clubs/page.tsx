@@ -262,7 +262,7 @@ export default function ForClubsPage() {
           </p>
 
           <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/signup"
+            <Link href="/mypage/applications#manage"
               className="inline-flex items-center justify-center gap-2 bg-seal px-8 py-4 text-base font-bold text-paper shadow-lg shadow-seal/20 transition hover:opacity-90 hover:shadow-xl">
               無料で団体を登録する
               <ArrowRight className="size-5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
@@ -277,7 +277,7 @@ export default function ForClubsPage() {
             {[
               { icon: <CheckCircle2 className="size-4 text-ink" aria-hidden="true" />, text: "無料で始められる" },
               { icon: <Shield className="size-4 text-ink" aria-hidden="true" />, text: "メンバー招待・権限管理あり" },
-              { icon: <Zap className="size-4 text-ink" aria-hidden="true" />, text: "登録5分で即公開" },
+              { icon: <Zap className="size-4 text-ink" aria-hidden="true" />, text: "運営が確認後に利用開始" },
               { icon: <TrendingUp className="size-4 text-ink" aria-hidden="true" />, text: "将来の協賛獲得にも繋がる" },
             ].map((item, i) => (
               <div key={i} className="flex items-center gap-1.5 font-medium">
@@ -500,7 +500,7 @@ export default function ForClubsPage() {
             {[
               { q: "本当に無料ですか？", a: "はい、現在提供しているすべての機能を無料でご利用いただけます。将来的に有料プランを追加する場合も、無料プランは継続する予定です。" },
               { q: "何人まで運営メンバーを招待できますか？", a: "現在は人数制限なく招待できます。権限（管理者・編集者・閲覧者）を設定できるため、安心して複数人での運営が可能です。" },
-              { q: "登録から公開までどのくらいかかりますか？", a: "アカウント作成・団体情報の入力・プロフィール設定まで最短5分で完了します。登録後すぐに団体ページが公開されます。" },
+              { q: "登録から公開までどのくらいかかりますか？", a: "団体名を検索し、掲載済みの場合は管理者申請を、未掲載の場合は新規団体の登録申請を行います。運営が確認して承認すると管理画面を使えます。" },
               { q: "どんな団体でも登録できますか？", a: "サークル・部活・学生NPO・ゼミ・インカレ団体など、学生が主体となって活動する団体であれば基本的にご利用いただけます。" },
               { q: "既存のSNSやLINEと併用できますか？", a: "もちろん可能です。ProofLoopをメンバー管理・タスク管理の中心にしつつ、拡散はSNSで行うというハイブリッドな使い方をされている団体が多いです。" },
               { q: "会計担当以外にも帳簿が見えてしまいませんか？", a: "記録・編集ができるのは会計担当の権限を持つ方だけですが、閲覧はメンバー全員が可能です。お金の流れが見えることは学生団体の信頼の土台になるため、あえてこの設計にしています。" },
@@ -521,11 +521,10 @@ export default function ForClubsPage() {
             まず、あなたの団体の<br />ページを作ってみませんか？
           </h2>
           <p className="text-graphite text-base mb-10 leading-relaxed">
-            登録無料・5分で完了・クレジットカード不要。
-            いつでも削除できます。
+            登録は無料です。すでに会員の方は、今のアカウントで団体の登録や管理者申請ができます。
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/signup"
+            <Link href="/mypage/applications#manage"
               className="inline-flex items-center justify-center gap-2 bg-seal px-10 py-4 text-base font-black text-paper shadow-lg shadow-seal/20 transition hover:opacity-90 hover:shadow-xl">
               無料で団体を登録する
               <ArrowRight className="size-5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
@@ -536,7 +535,7 @@ export default function ForClubsPage() {
           </div>
           <p className="mt-6 text-sm text-graphite/70">
             すでにアカウントをお持ちの方は{" "}
-            <Link href="/login" className="font-bold text-ink hover:underline underline-offset-4">
+            <Link href="/login?next=manage" className="font-bold text-ink hover:underline underline-offset-4">
               ログイン
             </Link>
           </p>

@@ -33,6 +33,10 @@ function Management() {
       <h2 className="flex items-center gap-2 text-base font-bold" id="admin-home"><ShieldCheck size={20} aria-hidden/>ProofLoop 運営</h2>
       <a href="/admin" className="rounded-md bg-paper text-ink font-bold text-sm px-3 py-2.5 flex gap-2 items-center hover:opacity-90">管理画面を開く <ArrowRight size={17} aria-hidden/></a>
     </div>
+    <a href="/admin/club-lab" className="flex items-center px-5 py-4 gap-3 bg-mist hover:underline border-b border-rule/60 text-ink">
+      <LayoutDashboard aria-hidden size={20}/><span className="flex-1"><strong className="block text-sm">ProofLoop運営で団体機能を試す</strong>
+      <span className="block mt-1 text-xs">非公開テスト · 代表、新歓、会計、一般部員を切り替えられます</span></span><ChevronRight aria-hidden size={16}/>
+    </a>
     <div className="grid sm:grid-cols-2 xl:grid-cols-3 divide-y divide-rule/60">
       {menu.map(([path,title,Icon])=><a key={path} href={"/admin/"+path} className="flex items-center gap-3 text-sm font-medium text-ink hover:bg-mist py-3.5 px-5">
         <Icon size={17} aria-hidden/><span className="flex-1">{title}</span><ChevronRight size={14} aria-hidden className="opacity-60"/>
@@ -105,7 +109,7 @@ export default function HomePage(){
   }
   return <main className="max-w-[1160px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5 pb-5">
     <div className="flex justify-between items-center gap-2"><h1 className="text-ink text-2xl font-bold">マイページ</h1>
-      <button className="text-graphite/80 font-medium text-xs flex items-center gap-2 px-2 py-2 hover:text-ink" onClick={retry} disabled={busy}><RefreshCw aria-hidden size={15} className={busy?"animate-spin":""}/>{busy?"更新中":"更新"}</button>
+      <button className="text-graphite/80 font-medium text-xs flex items-center gap-2 px-2 py-2 hover:text-ink" onClick={()=>window.location.reload()} disabled={busy}><RefreshCw aria-hidden size={15} className={busy?"animate-spin":""}/>{busy?"更新中":"更新"}</button>
     </div>
     <section aria-label="アカウント" className={panel+" flex items-center justify-between gap-4 flex-wrap px-4 sm:px-5 py-4"}>
       <div className="flex items-center gap-3 min-w-0">
@@ -123,10 +127,13 @@ export default function HomePage(){
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] items-start">
       <div className="min-w-0 space-y-5">
         <section className={panel}>
-          <h2 className="font-bold text-ink px-4 pt-4 pb-3 border-b border-rule/60">所属団体</h2>
+          <div className="flex justify-between items-center gap-3 px-4 py-4 border-b border-rule/60">
+            <h2 className="font-bold text-ink">所属団体</h2>
+            <Link href="/mypage/applications#members" className="text-ink text-xs font-bold hover:underline">所属一覧を見る</Link>
+          </div>
           {clubs===null?<p className={hint+" p-4"}>所属情報を確認できません。</p>:hasClubs?
             <div className="divide-y divide-rule/60">{clubs.map(m=><MenuRow key={m.membershipId} icon={LayoutDashboard} label={m.organization?.name?.trim()||"所属団体"} href={"/club/dashboard?orgId="+encodeURIComponent(m.organizationId)} detail={(m.role==="owner"?"代表":m.role==="admin"?"管理担当":"メンバー")+"　団体の管理画面を開く"}/>)}</div>
-            :<div className="p-4"><p className={hint}>所属団体はまだありません。興味のある団体やイベントを探してみましょう。</p><div className="flex gap-2 mt-3 flex-wrap"><Link className={action} href="/search"><Search size={15} aria-hidden/>団体を探す</Link><Link className={action} href="/schedule"><CalendarDays size={15} aria-hidden/>イベントを探す</Link></div></div>}
+            :<div className="p-4"><p className={hint}>{profile?.admin ? "実際の所属団体はありません。上の「ProofLoop運営」で団体機能を試せます。" : "所属団体はまだありません。興味のある団体やイベントを探してみましょう。"}</p><div className="flex gap-2 mt-3 flex-wrap"><Link className={action} href="/search"><Search size={15} aria-hidden/>団体を探す</Link><Link className={action} href="/schedule"><CalendarDays size={15} aria-hidden/>イベントを探す</Link></div></div>}
           <div className="border-t border-rule/60"><MenuRow href="/mypage/applications#manage" icon={FileCheck2} label="団体の登録・管理者申請" detail={pending?("審査中の申請が"+pending+"件あります"):"団体を運営する方はこちら"}/></div>
         </section>
         <section className={panel}>

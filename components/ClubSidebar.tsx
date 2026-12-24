@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Pencil,
@@ -16,6 +18,7 @@ import {
   Star,
   Wallet,
   LogOut,
+  User,
   type LucideIcon,
 } from "lucide-react";
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
@@ -66,6 +69,24 @@ function ClubNavLinks({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export default function ClubSidebar() {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function logout() {
+    if (pending) return;
+    setPending(true);
+    setFailed(false);
+    try {
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      router.replace("/");
+    } catch {
+      setFailed(true);
+      setPending(false);
+    }
+  }
+
   return (
     <aside className="hidden w-64 flex-col bg-paper border-r border-rule lg:flex shrink-0">
       <div className="flex h-full flex-col justify-between p-6">
@@ -76,11 +97,17 @@ export default function ClubSidebar() {
         <div className="pt-6 border-t border-rule">
           <Link
             className="flex items-center gap-3 px-4 py-2 text-graphite hover:text-ink transition-colors"
-            href="/"
+            href="/mypage"
           >
-            <LogOut className="w-5 h-5" aria-hidden="true" />
-            <span className="text-sm font-medium">ログアウト</span>
+            <User className="w-5 h-5" aria-hidden="true" />
+            <span className="text-sm font-medium">マイページ</span>
           </Link>
+          <button type="button" disabled={pending} onClick={logout}
+            className="flex w-full items-center gap-3 px-4 py-2 text-graphite hover:text-ink disabled:opacity-60">
+            <LogOut className="w-5 h-5" aria-hidden="true" />
+            <span className="text-sm font-medium">{pending ? "ログアウト中…" : "ログアウト"}</span>
+          </button>
+          {failed && <p role="alert" className="mt-2 text-sm text-seal">ログアウトできませんでした。もう一度お試しください。</p>}
         </div>
       </div>
     </aside>

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useState, useCallback, useEffect } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState, useCallback, useEffect } from "react";
 import {
   BookOpen,
   CalendarDays,
@@ -16,6 +16,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { toast } from "sonner";
+import { withOrgIdQuery } from "@/lib/organizationMembers";
 import { supabase } from "@/lib/supabase";
 import { CLUB_NAV_LINKS } from "@/components/ClubSidebar";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -58,6 +60,34 @@ const MOBILE_NAV_LINKS: NavItem[] = [
   { href: "/guide", label: "新入生へ", Icon: BookOpen, matchPrefixes: ["/guide"] },
   { href: "/mypage", label: "マイページ", Icon: User, matchPrefixes: ["/mypage"] },
 ];
+
+// The drawer is mounted above ClubOrganizationProvider, so read its resolved URL.
+function MobileClubNav({ onNavigate }: { onNavigate: () => void }) {
+  const pathname = usePathname();
+  const orgId = useSearchParams().get("orgId");
+  return (
+    <nav className="flex-1 px-2 py-4 flex flex-col gap-1 overflow-y-auto">
+      {CLUB_NAV_LINKS.map(({ href, label, Icon, exact }) => {
+        const pathOnly = href.split("?")[0];
+        const active = exact ? pathname === pathOnly : isPathActive(pathname ?? "", [pathOnly]);
+        return (
+          <Link
+            key={href}
+            aria-current={active ? "page" : undefined}
+            href={withOrgIdQuery(href, orgId)}
+            onClick={onNavigate}
+            className={`flex items-center gap-3 px-4 py-3 font-bold text-sm transition-colors ${
+              active ? "bg-mist text-ink" : "text-graphite hover:bg-mist hover:text-ink"
+            }`}
+          >
+            <Icon className="w-5 h-5" aria-hidden="true" />
+            {label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -150,9 +180,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const closeMenu = useCallback(() => setIsMenuOpen(false), []);
 
   const handleLogout = useCallback(async () => {
-    await supabase.auth.signOut();
-    closeMenu();
-    router.push("/");
+    try {
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      closeMenu();
+      router.replace("/");
+    } catch {
+      toast.error("ログアウトできませんでした。もう一度お試しください。");
+    }
   }, [router, closeMenu]);
 
   const showMobileMenuButton = showStudentNav || showClubNav;
@@ -313,25 +348,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               </div>
               {showClubNav && activeMenuTab === "admin" ? (
-                <nav className="flex-1 px-2 py-4 flex flex-col gap-1 overflow-y-auto">
-                  {CLUB_NAV_LINKS.map(({ href, label, Icon, exact }) => {
-                    const pathOnly = href.split("?")[0];
-                    const active = exact ? pathname === pathOnly : isPathActive(pathname ?? "", [pathOnly]);
-                    return (
-                      <Link
-                        key={href}
-                        href={href}
-                        onClick={closeMenu}
-                        className={`flex items-center gap-3 px-4 py-3 font-bold text-sm transition-colors ${
-                          active ? "bg-mist text-ink" : "text-graphite hover:bg-mist hover:text-ink"
-                        }`}
-                      >
-                        <Icon className="w-5 h-5" aria-hidden="true" />
-                        {label}
-                      </Link>
-                    );
-                  })}
-                </nav>
+                <Suspense fallback={<p className="flex-1 p-4" role="status">メニューを読み込み中…</p>}>
+                  <MobileClubNav onNavigate={closeMenu} />
+                </Suspense>
               ) : (
                 <nav className="flex-1 px-2 py-4 flex flex-col gap-1 overflow-y-auto">
                   {MOBILE_NAV_LINKS.map(({ href, label, Icon, matchPrefixes }) => {

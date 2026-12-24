@@ -72,11 +72,19 @@ function DashboardTooltip({ active, payload }: DashboardTooltipProps) {
 }
 
 export default function ClubDashboardContent() {
+  // Changing the active club also discards pending results from the previous club.
+  const {activeOrgId} = useClubOrganization();
+  return <ClubDashboardForOrganization key={activeOrgId ?? "no-membership"} />;
+}
+
+function ClubDashboardForOrganization() {
   const {
     loading: ctxLoading,
     activeOrgId: orgId,
     activeOrgName,
     hasNoMemberships,
+    membershipStatus,
+    refreshMemberships,
     isReady,
     withOrgQuery,
   } = useClubOrganization();
@@ -196,8 +204,26 @@ export default function ClubDashboardContent() {
       <div className="max-w-7xl mx-auto w-full px-6 py-8 lg:px-12 lg:py-10">
         <div className="border border-rule border-l-4 border-l-seal bg-mist p-6 text-center">
           <p className="text-ink font-bold font-body">
-            管理できる団体がありません
+            {membershipStatus === "error" ? "所属団体の情報を取得できませんでした" :
+              membershipStatus === "signedOut" ? "ログインして所属団体を確認してください" :
+              "管理できる団体がありません"}
           </p>
+          {membershipStatus === "ready" && (
+            <p className="mt-2 text-sm leading-6 text-graphite">
+              団体の代表・担当者は、管理者申請が承認されるとこの画面を利用できます。
+              すでに申請した方は審査状況をご確認ください。
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap justify-center gap-4 text-sm font-bold text-ink">
+            {membershipStatus === "error" ? (
+              <button type="button" className="underline" onClick={() => void refreshMemberships()}>再読み込み</button>
+            ) : membershipStatus === "signedOut" ? (
+              <Link href="/login" className="underline">ログイン</Link>
+            ) : (
+              <Link href="/mypage/applications#manage" className="underline">団体の登録・管理者申請と審査状況</Link>
+            )}
+            <Link href="/mypage" className="underline">マイページへ戻る</Link>
+          </div>
         </div>
       </div>
     );
@@ -219,7 +245,7 @@ export default function ClubDashboardContent() {
         </div>
         <Link
           className="inline-flex items-center justify-center gap-2 bg-ink hover:bg-ink/90 text-paper px-6 py-3 rounded shadow-sm transition-all hover:shadow-md whitespace-nowrap font-bold text-sm font-body"
-          href="/schedule"
+          href={withOrgQuery("/club/events?new=1")}
         >
           <Plus className="w-5 h-5" aria-hidden="true" />
           新しい新歓イベントを登録する

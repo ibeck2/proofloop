@@ -6,7 +6,12 @@ import { toast } from "sonner";
 import { ChevronRight, Plus, Mail, Users, ClipboardList, MessageCircle, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { asRows } from "@/lib/supabase-rows";
-import { normalizeJoinedRow } from "@/lib/organizationMembers";
+import {
+  fetchMyOrganizationMemberships,
+  normalizeJoinedRow,
+  withOrgIdQuery,
+  type OrganizationMembership,
+} from "@/lib/organizationMembers";
 import { Input, Button } from "@/components/ui";
 import type { ApplicationWithOrg } from "@/lib/types/application";
 import ChatRoom from "@/components/ChatRoom";
@@ -24,6 +29,88 @@ type PendingRequest = {
   new_org_university: string | null;
 };
 const norm = (v: string | null) => v?.trim().normalize("NFKC").toLowerCase() || "";
+
+type Section = "entries" | "members" | "manage";
+const sections = [
+  ["entries", "入会の応募履歴"],
+  ["members", "所属団体"],
+  ["manage", "団体の管理者申請"],
+] as const;
+
+function MyOrganizations({ userId }: { userId: string }) {
+  const [memberships, setMemberships] = useState<OrganizationMembership[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setMemberships(null);
+    setFailed(false);
+    fetchMyOrganizationMemberships(supabase, userId)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) setFailed(true);
+        else setMemberships(data);
+      })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [userId, attempt]);
+
+  return (
+    <div className="bg-paper rounded-lg border border-rule p-4 md:p-6">
+      <h2 className="text-ink text-lg font-bold mb-3">所属団体</h2>
+      {failed ? (
+        <p role="alert" className="text-sm text-seal">
+          所属団体を取得できませんでした。{" "}
+          <button type="button" className="font-bold underline" onClick={() => setAttempt(n => n + 1)}>再読み込み</button>
+        </p>
+      ) : !memberships ? (
+        <p role="status" className="text-sm">所属団体を読み込んでいます…</p>
+      ) : memberships.length === 0 ? (
+        <div className="text-sm leading-relaxed">
+          <p>現在、このアカウントに登録された所属団体はありません。</p>
+          <p className="mt-2">入会したい方は<Link href="/search" className="font-bold text-ink underline">団体を探す</Link>から応募できます。</p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-rule">
+          {memberships.map(({ membershipId, organizationId, organization, role }) => {
+            const name = organization?.name?.trim() || "団体名未設定";
+            const description = [organization?.university, organization?.category].filter(Boolean).join(" · ");
+            return (
+              <li key={membershipId} className="flex flex-col gap-3 py-4 first:pt-1 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 break-words">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="min-w-0 font-bold text-ink">{name}</h3>
+                    <span className="rounded bg-mist px-2 py-1 text-xs font-bold text-ink">
+                      {role === "owner" ? "代表" : role === "admin" ? "管理担当" : "メンバー"}
+                    </span>
+                  </div>
+                  {description && <p className="mt-1 text-sm text-graphite/75">{description}</p>}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-bold sm:shrink-0">
+                  <Link href={"/organizations/" + encodeURIComponent(organizationId)}
+                    className="inline-flex items-center min-h-11 text-ink underline">
+                    <span className="sr-only">{name}の</span>団体ページ
+                  </Link>
+                  <Link href={withOrgIdQuery("/club/dashboard", organizationId)}
+                    className="inline-flex items-center justify-center min-h-11 rounded bg-ink text-paper px-3">
+                    <span className="sr-only">{name}の</span>管理画面を開く
+                  </Link>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="mt-4 pt-4 border-t border-rule text-sm leading-relaxed">
+        <p>担当する団体が表示されない場合は、団体の管理者申請から運営に審査を依頼できます。</p>
+        <a href="/mypage/applications#manage" className="inline-flex items-center min-h-11 font-bold text-ink underline">
+          団体の登録・管理者申請へ
+        </a>
+      </div>
+    </div>
+  );
+}
 
 export default function MypageApplicationsPage() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -45,7 +132,7 @@ export default function MypageApplicationsPage() {
   const [newOrgName, setNewOrgName] = useState("");
   const [newOrgUniversity, setNewOrgUniversity] = useState("");
   const [adminSubmitting, setAdminSubmitting] = useState(false);
-  const [section, setSection] = useState<"manage" | "entries">("entries");
+  const [section, setSection] = useState<Section>("entries");
   const [pending, setPending] = useState<PendingRequest[]>([]);
   const [requestsState, setRequestsState] = useState<"loading" | "ready" | "error">("loading");
   const [pendingAttempt, setPendingAttempt] = useState(0);
@@ -63,10 +150,17 @@ export default function MypageApplicationsPage() {
   );
 
   useEffect(() => {
-    const sync = () => setSection(window.location.hash === "#manage" ? "manage" : "entries");
+    const sync = () => {
+      const hash = window.location.hash;
+      setSection(hash === "#manage" ? "manage" : hash === "#members" ? "members" : "entries");
+    };
     sync();
     window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
+    window.addEventListener("popstate", sync);
+    return () => {
+      window.removeEventListener("hashchange", sync);
+      window.removeEventListener("popstate", sync);
+    };
   }, []);
 
   useEffect(() => {
@@ -316,8 +410,14 @@ export default function MypageApplicationsPage() {
   if (!userId) {
     return (
       <main className="max-w-[1160px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 pb-28">
-        <p className="text-graphite text-sm">ログインが必要です。</p>
-        <Link href="/login" className="text-sm font-bold underline text-ink">ログイン</Link>
+        <h1 className="text-ink text-2xl font-bold mb-3">{sections.find(([id]) => id === section)?.[1]}</h1>
+        <p className="text-graphite text-sm">{section === "manage" ? "団体の代表者または担当者のアカウントでログインして、申請を続けてください。" : "ログインが必要です。"}</p>
+        <div className="flex flex-wrap gap-3 mt-4 text-sm font-bold">
+          <Link href={section === "manage" ? "/login?next=manage" : "/login"}
+            className="inline-flex items-center justify-center rounded min-h-11 bg-ink text-paper px-4">ログイン</Link>
+          <Link href={section === "manage" ? "/signup?next=manage" : "/signup"}
+            className="inline-flex items-center justify-center rounded min-h-11 border border-ink text-ink px-4">新規登録</Link>
+        </div>
       </main>
     );
   }
@@ -326,12 +426,18 @@ export default function MypageApplicationsPage() {
     <main className="max-w-[1160px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 pb-28">
       <Link href="/mypage" className="text-sm font-bold text-ink hover:underline">← マイページ</Link>
       <h1 className="text-ink text-2xl font-bold my-5">応募・所属団体</h1>
-      <nav aria-label="応募と管理者申請" className="flex gap-4 text-sm font-bold mb-5 border-b border-rule">
-        <a href="#entries" aria-current={section === "entries" ? "location" : undefined}
-          className="py-3 text-graphite/70 aria-[current=location]:border-b-2 aria-[current=location]:border-ink aria-[current=location]:text-ink">入会の応募履歴</a>
-        <a href="#manage" aria-current={section === "manage" ? "location" : undefined}
-          className="py-3 text-graphite/70 aria-[current=location]:border-b-2 aria-[current=location]:border-ink aria-[current=location]:text-ink">団体の管理者申請</a>
+      <nav aria-label="応募・所属団体・管理者申請" className="flex flex-wrap justify-between gap-x-2 text-xs sm:justify-start sm:gap-x-6 sm:text-sm font-bold mb-5 border-b border-rule">
+        {sections.map(([id, label]) => (
+          <a key={id} href={"#" + id} aria-current={section === id ? "location" : undefined}
+            className="inline-flex items-center min-h-11 border-b-2 border-transparent text-graphite/70 aria-[current=location]:border-ink aria-[current=location]:text-ink">
+            {label}
+          </a>
+        ))}
       </nav>
+
+      <section id="members" hidden={section !== "members"} className="scroll-mt-36 mb-8">
+        {section === "members" && <MyOrganizations key={userId} userId={userId} />}
+      </section>
 
       <section id="manage" hidden={section !== "manage"} className="scroll-mt-36 bg-paper rounded-lg border border-rule p-4 md:p-6 mb-8">
         <h2 className="text-ink text-lg font-bold mb-2">団体を管理したい方へ</h2>
