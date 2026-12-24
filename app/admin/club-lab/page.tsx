@@ -6,6 +6,8 @@ import {connect,engine,readRelease,type Engine,type Seat} from "./engine";
 const seats={leader:"代表",staff:"新歓担当",finance:"会計担当",member:"一般部員"};
 export default function ClubLab(){
   const [seat,setSeat]=useState<Seat>('leader');
+  const [pending,setPending]=useState<Seat|null>(null);
+  const chooser=useRef<HTMLDialogElement>(null);
   const [entry,setEntry]=useState('');
   const [html,setHtml]=useState('');
   const [progress,setProgress]=useState("運営アカウントを確認しています");
@@ -18,7 +20,7 @@ export default function ClubLab(){
       active=false;detach.current();db.current?.close();db.current=null;
       release();window.clearInterval(timer);
     };
-    function fail(msg:string){if(active){shutdown();setHtml('');setMessage(msg)}}
+    function fail(msg:string){if(active){shutdown();setPending(null);setHtml('');setMessage(msg)}}
     const check=async()=>{
       const {data,error}=await supabase.auth.getUser();
       if(error||!data.user||(owner&&owner!==data.user.id))throw Error("運営アカウントでログインしてください。");
@@ -63,10 +65,18 @@ export default function ClubLab(){
     document.addEventListener('visibilitychange',verify);
     return ()=>{shutdown();subscription.unsubscribe();window.removeEventListener('pagehide',shutdown);window.removeEventListener('pageshow',restored);document.removeEventListener('visibilitychange',verify)};
   },[]);
-  function change(to:Seat){
-    if(!confirm("未保存の入力は破棄されます。"+seats[to]+"に切り替えますか？"))return;
-    detach.current();
-    setSeat(to);
+  function requestChange(to:Seat){
+    if(to===seat || !chooser.current || chooser.current.open)return;
+    setPending(to);
+    chooser.current.showModal();
+  }
+  function finishChange(apply:boolean){
+    chooser.current?.close();
+    if(apply && pending && pending!==seat && db.current){
+      detach.current();
+      setSeat(pending);
+    }
+    setPending(null);
   }
   return <div className="fixed inset-0 z-[1000] bg-paper flex flex-col text-graphite" style={{height:"100dvh"}}>
     <div className="bg-ink text-white flex items-center flex-wrap gap-x-4 gap-y-1 px-3 sm:px-5 py-2 text-xs">
@@ -74,11 +84,24 @@ export default function ClubLab(){
       <b className="text-sm">ProofLoop運営</b>
       <span className="rounded bg-white/15 px-2 py-1 font-bold">非公開テスト</span>
       <span className="order-last sm:order-none text-white/90">このブラウザにのみ保存 · 外部送信なし · 架空の情報を入力してください</span>
-      {html&&<label className="ml-auto flex items-center gap-2"><span className="hidden md:inline">担当を切り替え</span>
-        <select className="text-gray-900 bg-white px-2 py-1.5 rounded font-bold" value={seat} aria-label="検証する担当" onChange={e=>change(e.target.value as Seat)}>
-          {Object.entries(seats).map(([k,label])=><option key={k} value={k}>{label}</option>)}
-        </select></label>}
+      {html&&<div className="ml-auto inline-flex items-center gap-1 flex-wrap" role="group" aria-label="検証する担当">
+        <span className="hidden lg:inline mr-2">担当を切り替え</span>
+        {(Object.keys(seats) as Seat[]).map(key=>
+          <button type="button" key={key} aria-pressed={key===seat} onClick={()=>requestChange(key)}
+            className={"rounded px-2 py-2 font-bold "+(key===seat?"bg-white text-gray-900":"text-white bg-white/10 hover:bg-white/20")}>
+            {seats[key]}
+          </button>)}
+      </div>}
     </div>
+    {html&&<dialog ref={chooser} aria-labelledby="seat-title" aria-describedby="seat-note"
+      onCancel={()=>setPending(null)} className="m-auto rounded-xl w-[92%] max-w-sm p-5 bg-white text-gray-900 shadow-xl backdrop:bg-black/40">
+      <h2 id="seat-title" className="text-base font-bold">{pending?seats[pending]:""}に切り替えますか？</h2>
+      <p id="seat-note" className="text-sm mt-3 mb-5 leading-relaxed">保存済みの内容は残ります。入力途中の内容は破棄されます。</p>
+      <div className="flex gap-2 justify-end text-sm">
+        <button type="button" onClick={()=>finishChange(false)} className="py-2.5 px-4 border rounded-lg">キャンセル</button>
+        <button type="button" onClick={()=>finishChange(true)} className="py-2.5 px-4 rounded-lg text-white bg-ink font-bold">切り替える</button>
+      </div>
+    </dialog>}
     {html?<iframe title="団体運営" key={seat} sandbox="allow-scripts allow-modals allow-downloads allow-forms" referrerPolicy="no-referrer" className="border-0 flex-1 w-full min-h-0"
       srcDoc={html} onLoad={e=>{if(db.current){detach.current();detach.current=connect(e.currentTarget,db.current,seat,entry)}}}/>:
     <main className="m-auto text-center max-w-md p-6">
