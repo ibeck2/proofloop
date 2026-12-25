@@ -225,6 +225,10 @@ export default function LivingAloneGuidePage() {
           <h1 className="font-mincho text-ink text-3xl md:text-5xl font-black leading-tight tracking-tight">
             大学生の一人暮らし、どうする？
           </h1>
+          <Link href="/freshers?housing=solo" className="block rounded-xl bg-emerald-50 px-4 py-3 text-sm leading-relaxed text-emerald-900 hover:bg-emerald-100">
+            <strong className="block">一人暮らしを始める方へ</strong>
+            部屋探しから新歓までの準備リストを作る →
+          </Link>
           <p className="text-graphite text-base md:text-lg leading-relaxed">
             初期費用はいくら？毎月の生活費は？部屋探しはいつから？——大学生の一人暮らしでぶつかる疑問を、費用の全体像から必要なものチェックリスト、仕送りなしで暮らす方法まで、新入生向けにまとめました。
           </p>

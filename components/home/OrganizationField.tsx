@@ -134,9 +134,7 @@ export default function OrganizationField({
       >
         {groups.map(({ cluster, segments, labelX, labelColumn }) => (
           <g key={cluster.university}>
-            <title>
-              {cluster.university} {cluster.total.toLocaleString("ja-JP")}団体
-            </title>
+            <title>{`${cluster.university} ${cluster.total.toLocaleString("ja-JP")}団体`}</title>
             {segments.map((segment, i) => (
               <path
                 key={i}

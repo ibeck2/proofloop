@@ -94,6 +94,10 @@ export default function GuidePage() {
           <h1 className="text-ink text-3xl md:text-5xl font-black leading-tight tracking-tight font-mincho">
             新入生ガイド
           </h1>
+          <Link href="/freshers" className="block rounded-xl bg-emerald-50 px-4 py-3 text-sm leading-relaxed text-emerald-900 hover:bg-emerald-100">
+            <strong className="block">2027年春の新入生へ</strong>
+            大学と住まいを選んで、準備の順番を確認する →
+          </Link>
           <p className="text-graphite text-base md:text-lg leading-relaxed">
             バイト・就活・留学・単位・サークル・お金——大学生活でぶつかる疑問に、ProofLoopがまとめて答えます。
           </p>
