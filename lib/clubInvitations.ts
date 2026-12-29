@@ -47,10 +47,17 @@ export function invitationToken(value: string | null) {
   return uuid(value);
 }
 
-// Rebuild only the supported in-app event route from its two identifiers.
+// Rebuild only known local destinations from validated identifiers.
 export function clubEventReturnPath(search: string) {
   const next = new URLSearchParams(search).get("next");
-  if (!next?.startsWith("/club/events?")) return null;
+  if (!next) return null;
+  const parts=next.split("/");
+  const id=uuid(parts[2]??null);
+  if(id && parts[0]===""){
+    if(parts.length===4 && parts[1]==="events" && parts[3]==="reserve") return `/events/${id}/reserve`;
+    if(parts.length===3 && parts[1]==="organizations") return `/organizations/${id}`;
+  }
+  if (!next.startsWith("/club/events?")) return null;
   const params = new URLSearchParams(next.slice("/club/events?".length));
   const org = uuid(params.get("orgId"));
   const event = uuid(params.get("event"));

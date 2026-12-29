@@ -44,6 +44,7 @@ export default function FinanceOverviewContent() {
     || draft.fee?.id !== currentFee?.id || draft.fee?.pl_revision !== currentFee?.pl_revision);
 
   const openReceipt = async (path: string) => {
+    if (!orgId || !canManage || failed || !path.startsWith(`${orgId}/`)) return;
     const { data, error } = await supabase.storage.from("finance-receipts").createSignedUrl(path, 60);
     if (error || !data) { toast.error("領収書を開けませんでした"); return; }
     window.open(data.signedUrl, "_blank", "noopener");

@@ -19,6 +19,7 @@ type EventRow = {
   description: string | null;
   created_at: string;
   pl_revision: number;
+  guest_booking_open: boolean;
 };
 
 export default function ClubEventsPage() {
@@ -62,18 +63,13 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
   const [eventDate, setEventDate] = useState("");
   const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
+  const [guestBooking,setGuestBooking]=useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  /** ISO → "YYYY-MM-DDTHH:mm" for datetime-local (local timezone) */
-  const isoToLocalDatetime = (iso: string) => {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "";
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    const h = String(d.getHours()).padStart(2, "0");
-    const min = String(d.getMinutes()).padStart(2, "0");
-    return `${y}-${m}-${day}T${h}:${min}`;
+  // Store UTC instants, edit the same Japanese time shown to students.
+  const isoToLocalDatetime = (iso:string) => {
+    const time=Date.parse(iso);
+    return Number.isFinite(time)?new Date(time+9*60*60*1000).toISOString().slice(0,16):"";
   };
 
   const loadEvents = useCallback(async () => {
@@ -82,7 +78,7 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
     try {
       const { data, error } = await supabase
         .from("events")
-        .select("id, organization_id, title, event_date, location, description, created_at, pl_revision")
+        .select("id, organization_id, title, event_date, location, description, created_at, pl_revision, guest_booking_open")
         .eq("organization_id", orgId)
         .order("event_date", { ascending: true });
       if (request !== version.current) return;
@@ -105,6 +101,7 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
     setEventDate("");
     setLocation("");
     setDescription("");
+    setGuestBooking(false);
     setEditingEventId(null);
     setShowForm(false);
     setErrorMessage(null);
@@ -117,6 +114,7 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
     setEventDate(isoToLocalDatetime(ev.event_date));
     setLocation(ev.location ?? "");
     setDescription(ev.description ?? "");
+    setGuestBooking(ev.guest_booking_open);
     setShowForm(true);
     setErrorMessage(null);
   };
@@ -124,7 +122,7 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || deletingId) return;
-    if (!title.trim() || !eventDate.trim() || Number.isNaN(Date.parse(eventDate))) {
+    if (!title.trim() || !eventDate.trim() || Number.isNaN(Date.parse(eventDate+"+09:00"))) {
       setErrorMessage("タイトルと開催日時は必須です。");
       return;
     }
@@ -132,9 +130,10 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
     setErrorMessage(null);
     const payload = {
       title: title.trim(),
-      event_date: new Date(eventDate).toISOString(),
+      event_date: new Date(eventDate+"+09:00").toISOString(),
       location: location.trim() || null,
       description: description.trim() || null,
+      guest_booking_open: guestBooking,
     };
     try {
       if (editingEventId) {
@@ -185,7 +184,7 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
 
   const formatEventDate = (iso: string) => {
     const d = new Date(iso);
-    return d.toLocaleString("ja-JP", {
+    return d.toLocaleString("ja-JP", {timeZone:"Asia/Tokyo",
       year: "numeric",
       month: "long",
       day: "numeric",
@@ -209,6 +208,7 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
             setEventDate("");
             setLocation("");
             setDescription("");
+            setGuestBooking(false);
             setErrorMessage(null);
             setShowForm(true);
           }}
@@ -241,7 +241,7 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
             </div>
             <div>
               <label htmlFor="event-date" className="block text-sm font-bold text-ink mb-2">
-                開催日時 <span className="text-ink">*</span>
+                開催日時（日本時間） <span className="text-ink">*</span>
               </label>
               <input
                 id="event-date"
@@ -278,6 +278,23 @@ function EventManager({ orgId, create }: { orgId: string; create: boolean }) {
                 className="w-full"
               />
             </div>
+            <fieldset className="border border-rule rounded p-4">
+              <legend className="px-1 text-sm text-ink font-bold">参加予約の対象</legend>
+              <div className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="guest-booking" checked={!guestBooking} onChange={()=>setGuestBooking(false)} />
+                  団体メンバーのみ
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="guest-booking" checked={guestBooking} onChange={()=>setGuestBooking(true)} />
+                  団体外の学生も受付
+                </label>
+              </div>
+              <p className="mt-3 text-xs leading-5 text-graphite/80">
+                {guestBooking ? "大学メールを確認した学生が予約できます。予約URLとQRコードも学生向けに切り替わります。予約しても自動で入会することはありません。" :
+                "団体外の学生からの新規予約は受け付けません。イベント情報はサイトに掲載され、すでに受け付けた予約は残ります。"}
+              </p>
+            </fieldset>
             {errorMessage && (
               <div className="border border-rule border-l-4 border-l-seal bg-mist px-3 py-2" role="alert">
                 <p className="text-sm text-graphite">{errorMessage}</p>

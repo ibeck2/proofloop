@@ -128,6 +128,8 @@ export default function FinanceSettingsContent() {
     );
   }
 
+  if (!canManage) return warning;
+
   return (
     <div className="p-6 md:p-10">
       {warning}
@@ -141,9 +143,6 @@ export default function FinanceSettingsContent() {
         </Link>
         <h1 className="text-2xl font-bold text-ink font-mincho mt-2">会計・財務の設定</h1>
         <p className="text-graphite text-sm mt-1">{orgName}</p>
-        {!canManage && (
-          <p className="text-graphite text-xs mt-2">閲覧のみ可能です（編集には会計担当の権限が必要です）。</p>
-        )}
       </div>
 
       <fieldset disabled={saving || failed} className="min-w-0">

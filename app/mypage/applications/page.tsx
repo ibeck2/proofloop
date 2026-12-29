@@ -128,6 +128,7 @@ export default function MypageApplicationsPage() {
   const [adminTargetOrg, setAdminTargetOrg] = useState<OrgRow | null>(null);
   const [adminSnsType, setAdminSnsType] = useState<string>("X (旧Twitter)");
   const [adminProofLink, setAdminProofLink] = useState("");
+  const [requestedRole, setRequestedRole] = useState<"owner"|"admin">("admin");
   const [adminMessage, setAdminMessage] = useState("");
   const [newOrgName, setNewOrgName] = useState("");
   const [newOrgUniversity, setNewOrgUniversity] = useState("");
@@ -329,6 +330,7 @@ export default function MypageApplicationsPage() {
   };
 
   const openAdminRequestExisting = (org: OrgRow) => {
+    setRequestedRole("admin");
     setAdminRequestMode("existing");
     setAdminTargetOrg(org);
     setAdminSnsType("X (旧Twitter)");
@@ -341,6 +343,7 @@ export default function MypageApplicationsPage() {
   };
 
   const openAdminRequestNew = () => {
+    setRequestedRole("owner");
     setAdminRequestMode("new");
     setAdminTargetOrg(null);
     setAdminSnsType("X (旧Twitter)");
@@ -368,6 +371,14 @@ export default function MypageApplicationsPage() {
     if (existing && (!adminTargetOrg || pendingAdminOrgIds.has(adminTargetOrg.id))) return;
     if (!existing && (!newOrgName.trim() || !newOrgUniversity.trim() || duplicateNew)) return;
     if (!adminProofLink.trim()) return;
+    try {
+      if(!/^https?:\/\/\S+$/i.test(adminProofLink.trim())) throw new Error();
+      const proof=new URL(adminProofLink.trim());
+      if(!["https:","http:"].includes(proof.protocol) || proof.username || proof.password) throw new Error();
+    } catch {
+      setFormError("公式SNSやWebサイトのURLを、https:// または http:// から入力してください。");
+      return;
+    }
     locked.current = true;
     setAdminSubmitting(true);
     setFormError("");
@@ -379,8 +390,13 @@ export default function MypageApplicationsPage() {
       };
       const { error } = await supabase.from("organization_admin_requests").insert({
         ...request, sns_type: adminSnsType, proof_link: adminProofLink.trim(),
-        message: adminMessage.trim() || null, user_id: userId,
+        message: (requestedRole==="owner"?"【希望権限：代表者】":"【希望権限：管理者】")+"\n"+adminMessage.trim(), user_id: userId,
       });
+      if (error?.code==="23505") {
+        setPendingAttempt(n=>n+1);
+        setFormError("この申請はすでに審査中です。重複した申請は作成していません。");
+        return;
+      }
       if (error) throw error;
       setPending(rows => [...rows, request]);
       setAdminRequestModalOpen(false);
@@ -441,7 +457,7 @@ export default function MypageApplicationsPage() {
 
       <section id="manage" hidden={section !== "manage"} className="scroll-mt-36 bg-paper rounded-lg border border-rule p-4 md:p-6 mb-8">
         <h2 className="text-ink text-lg font-bold mb-2">団体を管理したい方へ</h2>
-        <p className="text-sm leading-relaxed mb-4">所属団体の代表や担当者が、団体ページを管理するための申請です。運営の承認後に利用できます。
+        <p className="text-sm leading-relaxed mb-4">初めて団体を管理する代表の方は、団体名を検索し「代表者」を選んで申請してください。運営が代表権を確認して承認すると、部員の招待と新歓の応募受付ができます。すでに代表がいる場合は、代表からの招待でも参加できます。
           入会したい方は<Link href="/search" className="font-bold text-ink underline">団体を探す</Link>から応募してください。</p>
         {requestsState === "error" ? (
           <p role="alert" className="text-seal text-sm mb-4">申請状況を確認できませんでした。 <button type="button" className="underline font-bold" onClick={() => setPendingAttempt(n => n + 1)}>再読み込み</button></p>
@@ -577,7 +593,8 @@ export default function MypageApplicationsPage() {
                         <ChevronRight className="self-center w-5 h-5 text-graphite/70 shrink-0" aria-hidden="true" />
                       </div>
                     </Link>
-                    <div className="mt-3 pt-3 border-t border-rule flex justify-end">
+                    <div className="mt-3 pt-3 border-t border-rule flex flex-wrap gap-3 items-center justify-between">
+                      <Link className="text-sm font-bold underline" href={`/mypage/selection/${app.id}`}>面接予定・選考状況</Link>
                       <Button
                         type="button"
                         variant="outline"
@@ -729,13 +746,20 @@ export default function MypageApplicationsPage() {
                 </div>
 
                 <div>
+                  {adminRequestMode==="existing" ? <fieldset className="mb-5 space-y-2">
+                    <legend className="text-sm font-bold mb-1">希望する役割</legend>
+                    <label className="flex gap-2 items-start text-sm"><input className="mt-1" name="requestedRole" type="radio" disabled={adminSubmitting}
+                      checked={requestedRole==="owner"} onChange={()=>setRequestedRole("owner")}/><span>代表者として申請<br/><span className="text-xs">団体の初代代表として審査を受けます。承認後は会計の管理や部員への権限付与ができます。</span></span></label>
+                    <label className="flex gap-2 items-start text-sm"><input className="mt-1" name="requestedRole" type="radio" disabled={adminSubmitting}
+                      checked={requestedRole==="admin"} onChange={()=>setRequestedRole("admin")}/><span>管理者として申請<br/><span className="text-xs">新歓や部員管理を担当します。会計の利用には代表の許可が必要です。</span></span></label>
+                  </fieldset>:<p className="text-sm mb-3">運営の承認後、申請者が新しい団体の代表者になります。</p>}
                   <label className="block text-graphite font-bold text-sm mb-2">
                     本人確認リンク <span className="text-ink">*</span>
                   </label>
                   <Input
                     aria-label="本人確認リンク" value={adminProofLink}
                     onChange={(e) => setAdminProofLink(e.target.value)}
-                    placeholder="公式SNSのURL等を入力してください"
+                    placeholder="https:// から始まる公式SNSなどのURL"
                     disabled={adminSubmitting}
                     className="w-full"
                   />
@@ -749,7 +773,7 @@ export default function MypageApplicationsPage() {
                   <textarea
                     aria-label="運営へのメッセージ" value={adminMessage}
                     onChange={(e) => setAdminMessage(e.target.value)}
-                    placeholder="私が代表の〇〇です"
+                    placeholder="団体での役職や担当を入力してください"
                     rows={4}
                     disabled={adminSubmitting}
                     className="w-full border border-rule rounded-lg px-3 py-2 text-sm bg-paper text-graphite focus:ring-1 focus:ring-ink resize-y"

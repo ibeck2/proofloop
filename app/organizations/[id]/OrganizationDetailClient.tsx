@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import {
   MessageCircle,
@@ -20,7 +20,6 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { fetchOrganizationOwnerUserId } from "@/lib/organizationMembers";
 import { Button } from "@/components/ui";
 import { DisputeForm } from "@/components/organizations/DisputeForm";
 import { useSavedOrganizations } from "@/hooks/useSavedOrganizations";
@@ -34,6 +33,7 @@ export type EventRow = {
   organization_id: string;
   title: string | null;
   event_date: string;
+  guest_booking_open: boolean;
   location: string | null;
   description: string | null;
 };
@@ -143,81 +143,16 @@ type Props = {
   approvedReviews?: ReviewRow[];
 };
 
-/** エントリー完了後に団体管理者へ通知メール（ベストエフォート・await しない） */
-function fireApplyNotificationEmail(opts: {
-  organizationId: string;
-  applicantUserId: string;
-  clubName: string | null;
-  fallbackProfile: ProfileForEntry | null;
-}) {
-  const { organizationId, applicantUserId, clubName, fallbackProfile } = opts;
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "";
-  const atsUrl = `${origin}/club/ats?orgId=${encodeURIComponent(organizationId)}`;
-
-  void (async () => {
-    try {
-      const ownerId = await fetchOrganizationOwnerUserId(supabase, organizationId);
-      if (!ownerId) {
-        console.error("apply notify: no organization owner in organization_members");
-        return;
-      }
-
-      const { data: adminProfile, error: adminErr } = await supabase
-        .from("profiles")
-        .select("contact_email")
-        .eq("id", ownerId)
-        .maybeSingle();
-
-      if (adminErr) {
-        console.error("apply notify: admin profile fetch failed", adminErr);
-        return;
-      }
-
-      const contactEmail = adminProfile?.contact_email?.trim();
-      if (!contactEmail) return;
-
-      const { data: applicantProfile, error: appErr } = await supabase
-        .from("profiles")
-        .select("full_name, display_name, university")
-        .eq("id", applicantUserId)
-        .maybeSingle();
-
-      if (appErr) {
-        console.error("apply notify: applicant profile fetch failed", appErr);
-        return;
-      }
-
-      const applicantName =
-        applicantProfile?.full_name?.trim() ||
-        applicantProfile?.display_name?.trim() ||
-        fallbackProfile?.display_name?.trim() ||
-        "応募者";
-      const applicantUniversity =
-        applicantProfile?.university?.trim() ||
-        fallbackProfile?.university?.trim() ||
-        "（大学名未設定）";
-
-      const res = await fetch("/api/emails/apply", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: contactEmail,
-          clubName: clubName?.trim() || "団体",
-          applicantName,
-          applicantUniversity,
-          atsUrl,
-        }),
-      });
-
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        console.error("apply notify email API failed", res.status, j);
-      }
-    } catch (e) {
-      console.error("apply notify error", e);
-    }
-  })();
+async function notifyEntry(applicationId:string){
+  try {
+    const {data:{session}}=await supabase.auth.getSession();
+    if (!session) return;
+    const res=await fetch("/api/emails/apply",{
+      method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.access_token}`},
+      body:JSON.stringify({applicationId}),keepalive:true,
+    });
+    if(!res.ok) console.warn("apply notification deferred",res.status);
+  } catch { console.warn("application saved; notification unavailable"); }
 }
 
 export default function OrganizationDetailClient({
@@ -242,128 +177,101 @@ export default function OrganizationDetailClient({
   const [entrySubmitting, setEntrySubmitting] = useState(false);
   const [entryCheckDone, setEntryCheckDone] = useState(false);
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => setSession(session ?? null));
-  }, []);
+  const [availability,setAvailability]=useState<OrganizationClaimStatus|null>(claimStatus);
+  const [authReady,setAuthReady]=useState(false);
+  const [entryFailed,setEntryFailed]=useState(false);
+  const [attempt,retry]=useState(0);
+  const [chatBusy,setChatBusy]=useState(false);
+  const saving=useRef(false);
+  const back="/organizations/"+org.id;
+  const loginHref="/login?next="+encodeURIComponent(back);
+  const signupHref="/signup?next="+encodeURIComponent(back);
+  const uid=session?.user.id;
+  const actor=useRef(uid);
+  actor.current=uid;
+  useEffect(()=>{
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_,current)=>{
+      if(actor.current!==current?.user.id){
+        setEntryModalOpen(false);setApplicantMessage("");setApplication(null);
+        setProfileForEntry(null);setEntryCheckDone(false);setEntryFailed(false);
+      }
+      setSession(current);setAuthReady(true);
+    });
+    return ()=>subscription.unsubscribe();
+  },[]);
+  useEffect(()=>{
+    let dead=false,version=0;
+    const check=async()=>{
+      const ticket=++version;
+      const {data,error}=await supabase.rpc("club_entry_state_v87",{p_org:org.id});
+      if(!dead && version===ticket && !error) setAvailability(data??"unclaimed");
+    };
+    void check();
+    window.addEventListener("focus",check);
+    return ()=>{dead=true;window.removeEventListener("focus",check);};
+  },[org.id,attempt]);
 
-  const openOrCreateChat = async () => {
-    const uid = session?.user?.id;
-    if (!uid) {
-      toast.error("メッセージ機能を利用するにはログインしてください");
-      router.push("/login");
-      return;
+  useEffect(()=>{
+    if(!uid) return;
+    let dead=false;
+    setEntryCheckDone(false);
+    setEntryFailed(false);
+    async function load(){
+      try {
+        const [apps,profile]=await Promise.all([
+          supabase.from("applications").select("id,user_id,organization_id,status,current_step,applicant_message,created_at,is_chat_only")
+            .eq("user_id",uid!).eq("organization_id",org.id).or("is_chat_only.is.null,is_chat_only.eq.false").maybeSingle(),
+          supabase.from("profiles").select("display_name,full_name,university,faculty,enrollment_year,admission_year")
+            .eq("id",uid!).maybeSingle(),
+        ]);
+        if(dead)return;
+        if(apps.error || profile.error) throw new Error();
+        setApplication(apps.data as Application|null);
+        const p=profile.data;
+        setProfileForEntry(p?{...p,display_name:p.full_name || p.display_name,enrollment_year:p.admission_year || p.enrollment_year}:null);
+        setEntryCheckDone(true);
+      }catch{if(!dead)setEntryFailed(true);}
     }
+    void load();
+    return ()=>{dead=true;};
+  },[uid,org.id,attempt]);
 
-    // 既にエントリー済みなら、そのスレッド（application）をチャットとして使う
-    const existingEntry = await supabase
-      .from("applications")
-      .select("id")
-      .eq("user_id", uid)
-      .eq("organization_id", org.id)
-      .neq("is_chat_only", true)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (existingEntry.data?.id) {
-      router.push(`/mypage/messages?app=${encodeURIComponent(existingEntry.data.id)}`);
-      return;
-    }
-
-    // エントリーなしの場合は chat-only スレッドを再利用 or 作成
-    const existingChatOnly = await supabase
-      .from("applications")
-      .select("id")
-      .eq("user_id", uid)
-      .eq("organization_id", org.id)
-      .eq("is_chat_only", true)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (existingChatOnly.data?.id) {
-      router.push(`/mypage/messages?app=${encodeURIComponent(existingChatOnly.data.id)}`);
-      return;
-    }
-
-    const { data: inserted, error } = await supabase
-      .from("applications")
-      .insert({
-        user_id: uid,
-        organization_id: org.id,
-        status: "chat",
-        current_step: "メッセージ",
-        applicant_message: null,
-        source: "Message",
-        is_chat_only: true,
-      })
-      .select("id")
-      .single();
-    if (error) {
-      toast.error(error.message || "チャットの作成に失敗しました");
-      return;
-    }
-    router.push(`/mypage/messages?app=${encodeURIComponent(inserted.id)}`);
-  };
-
-  useEffect(() => {
-    if (!session?.user?.id) {
-      setEntryCheckDone(true);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      const [appRes, profileRes] = await Promise.all([
-        supabase
-          .from("applications")
-          .select("id, user_id, organization_id, status, current_step, applicant_message, created_at")
-          .eq("user_id", session.user.id)
-          .eq("organization_id", org.id)
-          .limit(1)
-          .maybeSingle(),
-        supabase
-          .from("profiles")
-          .select("display_name, university, faculty, enrollment_year")
-          .eq("id", session.user.id)
-          .limit(1)
-          .maybeSingle(),
-      ]);
-      if (cancelled) return;
-      if (appRes.data) setApplication(appRes.data as Application);
-      if (profileRes.data) setProfileForEntry(profileRes.data as ProfileForEntry);
-      setEntryCheckDone(true);
-    })();
-    return () => { cancelled = true; };
-  }, [session?.user?.id, org.id]);
-
-  const handleEntrySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!session?.user?.id) return;
-    setEntrySubmitting(true);
-    try {
-      const { data, error } = await supabase.from("applications").insert({
-        user_id: session.user.id,
-        organization_id: org.id,
-        status: "active",
-        current_step: "新規応募",
-        applicant_message: applicantMessage.trim() || null,
-        source: "ProofLoop",
-      }).select("id, user_id, organization_id, status, current_step, applicant_message, created_at, source").single();
-      if (error) throw error;
-      setApplication(data as Application);
-      setEntryModalOpen(false);
-      setApplicantMessage("");
-      toast.success("エントリーが完了しました");
-      fireApplyNotificationEmail({
-        organizationId: org.id,
-        applicantUserId: session.user.id,
-        clubName: org.name,
-        fallbackProfile: profileForEntry,
+  async function send(mode:"message"|"apply"){
+    if(!uid){router.push(loginHref);return;}
+    if(saving.current || !entryCheckDone)return;
+    saving.current=true;
+    const isEntry=mode==="apply";
+    if(isEntry)setEntrySubmitting(true);else setChatBusy(true);
+    try{
+      const {data,error}=await supabase.rpc("club_entry_v87",{
+        p_org:org.id,p_mode:mode,p_note:isEntry?applicantMessage.trim()||null:null
       });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "エントリーに失敗しました");
+      if(actor.current!==uid)return;
+      if(error?.message==="not_accepting"){
+        toast.error("この団体は受付を停止しています。");retry(v=>v+1);return;
+      }
+      if(error?.message==="confirmation_required"){
+        toast.error("登録メールアドレスの本人確認を完了してください。");return;
+      }
+      const row=data?.application as Application|undefined;
+      if(error || !row?.id)throw new Error();
+      if(!isEntry){
+        router.push("/mypage/messages?app="+encodeURIComponent(row.id));
+        return;
+      }
+      setApplication(row);setEntryModalOpen(false);setApplicantMessage("");
+      if(data.newEntry){
+        toast.success("エントリーが完了しました");
+        void notifyEntry(row.id);
+      } else toast.success("エントリー済みです。応募履歴をご確認ください。");
+    }catch{
+      toast.error(isEntry?"応募結果を確認できませんでした。入力内容を残しています。再試行しても二重応募にはなりません。":"会話を開けませんでした。もう一度お試しください。");
     } finally {
-      setEntrySubmitting(false);
+      saving.current=false;setEntrySubmitting(false);setChatBusy(false);
     }
-  };
+  }
+  const openOrCreateChat=()=>void send("message");
+  const handleEntrySubmit=(e:React.FormEvent)=>{e.preventDefault();void send("apply");};
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -396,11 +304,11 @@ export default function OrganizationDetailClient({
     });
   };
 
-  const entryAvailability = resolveEntryAvailability(claimStatus);
+  const entryAvailability = resolveEntryAvailability(availability);
   const name = org.name ?? "（団体名なし）";
   const formatEventDate = (iso: string) => {
     const d = new Date(iso);
-    return d.toLocaleString("ja-JP", {
+    return d.toLocaleString("ja-JP", {timeZone:"Asia/Tokyo",
       year: "numeric",
       month: "long",
       day: "numeric",
@@ -499,21 +407,23 @@ export default function OrganizationDetailClient({
             <p className="text-graphite/70 text-sm text-center py-6 border border-dashed border-rule rounded-lg bg-mist">
               {entryAvailability === "frozen"
                 ? "この団体は現在、掲載内容の確認作業中のため、応募・メッセージ機能を一時停止しています。"
-                : "この団体のページはまだProofLoop運営による確認が済んでいません。応募・メッセージ機能は現在ご利用いただけません。"}
+                : "この団体はまだ応募・問い合わせを受け付けていません。"}
             </p>
-          ) : session ? (
+          ) : !authReady ? <p role="status">確認中…</p> : session ? (
+            entryFailed?<p role="alert">応募状況を確認できませんでした。<button className="underline" onClick={()=>retry(v=>v+1)}>再読み込み</button></p>:
+            !entryCheckDone?<p role="status">応募状況を確認中…</p>:
             application ? (
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="flex items-center gap-2 text-graphite">
                   <CheckCircle2 className="w-6 h-6 text-ink" aria-hidden="true" />
                   <span className="font-bold">
-                    エントリー済み（現在：{application.current_step || "—"}ステップ）
+                    エントリー済み　{application.current_step || "受付済み"}
                   </span>
                 </div>
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={openOrCreateChat}
+                  onClick={openOrCreateChat} disabled={chatBusy || entrySubmitting}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2"
                 >
                   <MessageCircle className="w-4 h-4" aria-hidden="true" />
@@ -525,7 +435,7 @@ export default function OrganizationDetailClient({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={openOrCreateChat}
+                  onClick={openOrCreateChat} disabled={chatBusy || entrySubmitting}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2"
                 >
                   <MessageCircle className="w-4 h-4" aria-hidden="true" />
@@ -534,7 +444,7 @@ export default function OrganizationDetailClient({
                 <button
                   type="button"
                   onClick={() => setEntryModalOpen(true)}
-                  disabled={!entryCheckDone}
+                  disabled={!entryCheckDone || chatBusy}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-ink text-paper font-bold rounded-lg hover:bg-ink/90 transition-colors disabled:opacity-50"
                 >
                   <Send className="w-5 h-5" aria-hidden="true" />
@@ -544,18 +454,11 @@ export default function OrganizationDetailClient({
             )
           ) : (
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <p className="text-graphite text-sm">
-                メッセージを送るにはログインが必要です。
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={openOrCreateChat}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2"
-              >
-                <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                この団体にメッセージを送る
-              </Button>
+              <p className="text-graphite text-sm">入会の応募・問い合わせはログイン後に行えます。</p>
+              <div className="flex flex-wrap gap-3 items-center">
+                <Link href={loginHref} className="rounded bg-ink text-paper px-4 py-3 font-bold text-sm">ログインして応募・問い合わせ</Link>
+                <Link href={signupHref} className="underline text-sm font-bold">新規登録</Link>
+              </div>
             </div>
           )}
         </div>
@@ -801,8 +704,8 @@ export default function OrganizationDetailClient({
                 ) : (
                   <div className="space-y-4">
                     {events.map((ev) => (
+                      <div key={ev.id}>
                       <Link
-                        key={ev.id}
                         href={`/events/${ev.id}`}
                         className="block p-4 rounded-lg border border-rule bg-paper hover:border-ink/30 transition-colors"
                       >
@@ -827,6 +730,9 @@ export default function OrganizationDetailClient({
                           <ChevronRight className="w-4 h-4" aria-hidden="true" />
                         </span>
                       </Link>
+                      {ev.guest_booking_open && Date.parse(ev.event_date)>Date.now() &&
+                        <Link href={`/events/${ev.id}/reserve`} className="inline-flex mt-2 py-2 px-4 bg-ink text-paper rounded text-sm font-bold">参加予約</Link>}
+                      </div>
                     ))}
                   </div>
                 )}
@@ -955,7 +861,7 @@ export default function OrganizationDetailClient({
           )}
         </div>
 
-        {claimStatus === "claimed" && (
+        {availability === "claimed" && (
           <div className="pt-4 border-t border-rule">
             <DisputeForm organizationId={org.id} />
           </div>

@@ -28,7 +28,7 @@ export const CLUB_NAV_LINKS: Array<{ href: string; label: string; Icon: LucideIc
   { href: "/club/dashboard", label: "ダッシュボードホーム", Icon: LayoutDashboard, exact: true },
   { href: "/club/profile", label: "プロフィール編集", Icon: Pencil, exact: true },
   { href: "/club/settings/members", label: "メンバー管理", Icon: Users, exact: true },
-  { href: "/club/ats", label: "入会応募者管理", Icon: ClipboardList, exact: true },
+  { href: "/club/ats", label: "新歓・入会選考", Icon: ClipboardList, exact: true },
   { href: "/club/messages", label: "メッセージ", Icon: Mail, exact: true },
   { href: "/club/tasks", label: "タスク管理", Icon: Kanban, exact: true },
   { href: "/club/schedule", label: "日程調整", Icon: CalendarClock, exact: false },

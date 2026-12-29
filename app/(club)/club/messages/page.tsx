@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useClubSync } from "@/lib/clubSync";
 import Link from "next/link";
 import { ArrowLeft, ClipboardList, User, MessageCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -24,7 +25,9 @@ export default function ClubMessagesPage() {
   const [unreadIds, setUnreadIds] = useState<Set<string>>(new Set());
   const [deeplinkAppId, setDeeplinkAppId] = useState<string | null>(null);
 
+  const readVersion = useRef(0);
   const loadApplications = useCallback(async () => {
+    const request = ++readVersion.current;
     if (!orgId) return;
     const { data: appRows, error: appError } = await supabase
       .from("applications")
@@ -32,6 +35,7 @@ export default function ClubMessagesPage() {
       .eq("organization_id", orgId)
       .order("last_message_at", { ascending: false, nullsFirst: false });
 
+    if (request !== readVersion.current) return;
     if (appError) {
       console.error("applications fetch error:", appError);
       setApplications([]);
@@ -46,11 +50,16 @@ export default function ClubMessagesPage() {
     } else {
       const { data: profileRows } = await supabase
         .from("profiles")
-        .select("id, display_name, university, faculty, enrollment_year, email")
+        .select("id, display_name, full_name, university, faculty, enrollment_year, admission_year, email")
         .in("id", userIds);
+      if (request !== readVersion.current) return;
       const profileMap = new Map<string, NonNullable<ApplicationWithProfile["profiles"]>>();
       for (const p of profileRows ?? []) {
-        profileMap.set((p as { id: string }).id, p as NonNullable<ApplicationWithProfile["profiles"]>);
+        profileMap.set(p.id, {
+          ...p,
+          display_name: p.display_name?.trim() || p.full_name || null,
+          enrollment_year: p.enrollment_year || p.admission_year || null,
+        } as NonNullable<ApplicationWithProfile["profiles"]>);
       }
       setApplications(
         appList.map((a) => ({
@@ -82,8 +91,13 @@ export default function ClubMessagesPage() {
   }, []);
 
   useEffect(() => {
-    if (orgId) loadApplications();
+    setApplications([]);
+    setSelectedId(null);
+    setUnreadIds(new Set());
+    if (orgId) void loadApplications();
+    return () => { ++readVersion.current; };
   }, [orgId, loadApplications]);
+  useClubSync(orgId, "applications", loadApplications);
 
   /** メール通知の「チャットを開く」用: ?app=<application_id> */
   useEffect(() => {
@@ -149,7 +163,7 @@ export default function ClubMessagesPage() {
           className="shrink-0 inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-rule text-graphite text-sm hover:bg-mist transition-colors"
         >
           <ClipboardList className="w-5 h-5" aria-hidden="true" />
-          入会応募者管理
+          新歓・入会選考
         </Link>
       </header>
 

@@ -15,6 +15,7 @@ export type EventRow = {
   organization_id: string;
   title: string | null;
   event_date: string;
+  guest_booking_open: boolean;
   location: string | null;
   description: string | null;
 };
@@ -121,7 +122,7 @@ const loadFromDatabase = async (id: string): Promise<OrganizationPageData> => {
     supabase.from("organizations").select(ORG_COLUMNS).eq("id", id).single(),
     supabase
       .from("events")
-      .select("id, organization_id, title, event_date, location, description")
+      .select("id, organization_id, title, event_date, guest_booking_open, location, description")
       .eq("organization_id", id)
       .gte("event_date", new Date().toISOString().slice(0, 19))
       .order("event_date", { ascending: true })

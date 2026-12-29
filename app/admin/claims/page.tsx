@@ -146,7 +146,7 @@ export default function AdminClaimsPage() {
       });
       const r = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!r?.ok) {
-        toast.error(claimDecisionErrorMessage(r?.error ?? (res.ok ? undefined : "rpc_error")));
+        toast.error(r?.error==="already_member"?"すでに所属しています。団体側で現在の権限を確認してください。":claimDecisionErrorMessage(r?.error ?? (res.ok ? undefined : "rpc_error")));
         return;
       }
       toast.success(decision === "approve" ? "承認しました" : "却下しました");
@@ -348,8 +348,7 @@ export default function AdminClaimsPage() {
                     </Button>
                   </div>
                   <p className="text-xs text-graphite/60 mt-2">
-                    限定権限＝メンバー招待と応募者情報を保留。判断材料が揃わないなら却下でよい
-                    （未claimのままでも団体は何も失わない）。
+                    限定権限は一般部員として登録します。会計・応募者情報・メンバー招待は許可されません。
                   </p>
                 </div>
               );

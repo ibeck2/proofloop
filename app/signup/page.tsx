@@ -30,7 +30,6 @@ type TabType = "student" | "company";
 
 /** 運営アカウント特例：大学メール欄・企業タブでこのアドレスと完全一致のときの扱いに使用 */
 const OPERATIONS_EMAIL_WHITELIST = "ibeckzoom@gmail.com";
-const EMAIL_REGEX = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
 const UNIVERSITY_DOMAIN_ERROR = "大学発行のメールアドレス（.ac.jpなど）を入力してください";
 
 const companySignupSchema = z.object({
@@ -56,7 +55,7 @@ function isAllowedUniversityDomainFromEmail(email: string): boolean {
   return (
     !!domain &&
     (domain.endsWith(".ac.jp") ||
-      domain.endsWith(".waseda.jp") ||
+      domain==="waseda.jp" || domain.endsWith(".waseda.jp") ||
       domain === "keio.jp" ||
       domain.endsWith(".keio.jp"))
   );
@@ -85,8 +84,11 @@ export default function SignupPage() {
   const [university, setUniversity] = useState("");
   const [universityOther, setUniversityOther] = useState("");
   const [faculty, setFaculty] = useState("");
-  const [admissionYear, setAdmissionYear] = useState("2026");
-  const [graduationYear, setGraduationYear] = useState("2026");
+  const now = new Date();
+  const schoolYear=Number(new Intl.DateTimeFormat("en",{timeZone:"Asia/Tokyo",year:"numeric"}).format(now)) -
+    (Number(new Intl.DateTimeFormat("en",{timeZone:"Asia/Tokyo",month:"numeric"}).format(now))<4 ? 1 : 0);
+  const [admissionYear, setAdmissionYear] = useState(String(schoolYear));
+  const [graduationYear, setGraduationYear] = useState(String(schoolYear + 4));
   const [isLoading, setIsLoading] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [signupSuccess, setSignupSuccess] = useState(false);
@@ -107,8 +109,8 @@ export default function SignupPage() {
     defaultValues: { companyEmail: "", password: "" },
   });
 
-  const ADMISSION_YEARS = ["2022", "2023", "2024", "2025", "2026"];
-  const GRADUATION_YEARS = ["2026", "2027", "2028", "2029", "2030"];
+  const ADMISSION_YEARS = Array.from({length:12},(_,i)=>String(schoolYear+1-i));
+  const GRADUATION_YEARS = Array.from({length:11},(_,i)=>String(schoolYear+i));
 
   const handleStudentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,10 +119,10 @@ export default function SignupPage() {
 
     const uEmail = normalizeEmail(universityEmail);
     const cEmail = normalizeEmail(contactEmail);
-    const p = password.trim();
+    const p = password;
 
     const [universityLocal, universityDomain] = uEmail.split("@");
-    if (!uEmail || !universityLocal || !universityDomain) {
+    if (!universityLocal || !universityDomain || !z.string().email().safeParse(uEmail).success) {
       setSubmitError("大学のメールアドレスを正しい形式で入力してください。");
       return;
     }
@@ -161,12 +163,17 @@ export default function SignupPage() {
       return;
     }
 
+    if (Number(graduationYear)<Number(admissionYear)) {
+      setSubmitError("卒業予定年度は入学年度以降を選んでください。");
+      return;
+    }
     setIsLoading(true);
     try {
       const { data: signupData, error } = await supabase.auth.signUp({
         email: uEmail,
         password: p,
         options: {
+          ...(eventPath || manage ? {emailRedirectTo:new URL(eventPath || CLUB_REGISTRATION, SITE_URL).toString()} : {}),
           data: {
             full_name: fullName.trim(),
             contact_email: cEmail,
@@ -181,7 +188,7 @@ export default function SignupPage() {
 
       // 可能な環境では profiles も初期作成して、マイページで年度が即表示されるようにする
       const newUserId = signupData.user?.id;
-      if (newUserId) {
+      if (newUserId && signupData.session?.user.id===newUserId) {
         const profilePayload = {
           id: newUserId,
           email: uEmail,
@@ -279,6 +286,7 @@ export default function SignupPage() {
                   本人確認後に<Link href={`/invite/${invite}`} className="text-ink font-bold underline">招待ページ</Link>から参加を確定してください。
                 </p>
               )}
+              {eventPath && <p className="mt-4 text-sm">メールの確認後、<Link className="font-bold underline" href={eventPath}>{eventPath.startsWith("/organizations/")?"団体ページ":"参加予約ページ"}に戻る</Link></p>}
               {!invite && !eventPath && !manage && claimReturnPath && (
                 <p className="text-graphite text-sm mt-4 leading-relaxed">
                   団体ページの引き取り申請から来られた方は、登録完了後に{" "}

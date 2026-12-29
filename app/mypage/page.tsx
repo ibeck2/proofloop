@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Bell, Bookmark, CalendarDays, ChevronRight, ClipboardList, FileCheck2, FileText, Flag, KeyRound, LayoutDashboard, LogOut, Mail, Pencil, RefreshCw, Search, ShieldCheck, Star, Users, Briefcase, type LucideIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import MyEventBookings from "./MyEventBookings";
 import { getHome, type Home } from "@/lib/mypage/home";
 
 const menu: [string,string,LucideIcon][] = [
@@ -163,6 +164,7 @@ export default function HomePage(){
             :<div className="p-4"><p className={hint}>{profile?.admin ? "所属団体はありません。実際の団体で共同作業するには、代表からの招待を承諾してください。運営の検証画面は別データです。" : "所属団体はまだありません。興味のある団体やイベントを探してみましょう。"}</p><div className="flex gap-2 mt-3 flex-wrap"><Link className={action} href="/search"><Search size={15} aria-hidden/>団体を探す</Link><Link className={action} href="/schedule"><CalendarDays size={15} aria-hidden/>イベントを探す</Link></div></div>}
           <div className="border-t border-rule/60"><MenuRow href="/mypage/applications#manage" icon={FileCheck2} label="団体の登録・管理者申請" detail={pending?("審査中の申請が"+pending+"件あります"):"団体を運営する方はこちら"}/></div>
         </section>
+        <MyEventBookings key={"bookings-"+screen.id} uid={screen.id}/>
         <section className={panel}>
           <div className="flex justify-between items-center px-4 py-4 border-b border-rule/60"><h2 className="font-bold text-ink">保存したイベント</h2><Link className="text-ink text-xs font-bold hover:underline" href="/mypage/saved#events">すべて見る</Link></div>
           {events?.upcoming.length?<div className="divide-y divide-rule/60">{events.upcoming.map(ev=><MenuRow key={ev.id} icon={CalendarDays} label={ev.title||"イベント"} href={"/events/"+encodeURIComponent(ev.id)} detail={new Date(ev.event_date).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"long",day:"numeric",weekday:"short",hour:"2-digit",minute:"2-digit"})+(ev.location&&!ev.location.startsWith("http")?"　"+ev.location:"")}/>)}</div>:

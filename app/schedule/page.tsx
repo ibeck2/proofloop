@@ -12,6 +12,7 @@ type EventWithOrg = {
   id: string;
   title: string | null;
   event_date: string;
+  guest_booking_open: boolean;
   location: string | null;
   description: string | null;
   organization_id: string;
@@ -22,12 +23,12 @@ const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
 function formatEventTime(iso: string) {
   const d = new Date(iso);
-  return d.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleTimeString("ja-JP", {timeZone:"Asia/Tokyo", hour: "2-digit", minute: "2-digit" });
 }
 
 function formatEventDate(iso: string) {
   const d = new Date(iso);
-  return d.toLocaleDateString("ja-JP", {
+  return d.toLocaleDateString("ja-JP", {timeZone:"Asia/Tokyo",
     year: "numeric",
     month: "long",
     day: "numeric",
@@ -37,19 +38,20 @@ function formatEventDate(iso: string) {
 }
 
 function isSameDay(iso: string, year: number, month: number, day: number) {
-  const d = new Date(iso);
-  return d.getFullYear() === year && d.getMonth() === month && d.getDate() === day;
+  const d = new Date(Date.parse(iso)+9*60*60*1000);
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month && d.getUTCDate() === day;
 }
 
 export default function SchedulePage() {
   const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
   const [events, setEvents] = useState<EventWithOrg[]>([]);
   const [savedEventIds, setSavedEventIds] = useState<string[]>([]);
+  const [fetchFailed,setFetchFailed]=useState(false);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
   const [calendarMonth, setCalendarMonth] = useState(() => {
-    const n = new Date();
-    return { year: n.getFullYear(), month: n.getMonth() };
+    const n = new Date(Date.now()+9*60*60*1000);
+    return { year: n.getUTCFullYear(), month: n.getUTCMonth() };
   });
   const [selectedDay, setSelectedDay] = useState<{ year: number; month: number; day: number } | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -62,6 +64,7 @@ export default function SchedulePage() {
         id,
         title,
         event_date,
+        guest_booking_open,
         location,
         description,
         organization_id,
@@ -71,9 +74,10 @@ export default function SchedulePage() {
       .order("event_date", { ascending: true });
     if (error) {
       console.error("schedule events fetch error:", error);
-      setEvents([]);
+      setFetchFailed(true);
       return;
     }
+    setFetchFailed(false);
     setEvents(asRows<EventWithOrg>(data));
   }, []);
 
@@ -167,6 +171,8 @@ export default function SchedulePage() {
 
   const monthLabel = `${calendarMonth.year}年${calendarMonth.month + 1}月`;
 
+  if(fetchFailed) return <div role="alert" className="p-6">イベント情報を読み込めませんでした。
+    <button className="underline" onClick={()=>void fetchEvents()}>再読み込み</button></div>;
   if (loading) {
     return (
       <div className="bg-mist text-graphite font-body min-h-screen pb-20 md:pb-8">
@@ -259,7 +265,9 @@ export default function SchedulePage() {
                         <p className="text-graphite text-sm line-clamp-2">{ev.description}</p>
                       )}
                     </Link>
-                    <div className="flex items-center px-4 py-3 sm:py-5 border-t sm:border-t-0 sm:border-l border-rule">
+                    <div className="flex items-center gap-3 px-4 py-3 sm:py-5 border-t sm:border-t-0 sm:border-l border-rule">
+                      {ev.guest_booking_open && Date.parse(ev.event_date)>Date.now() &&
+                        <Link href={`/events/${ev.id}/reserve`} className="rounded bg-ink text-paper text-sm font-bold py-2 px-4">参加予約</Link>}
                       <button
                         type="button"
                         onClick={(e) => {
@@ -406,6 +414,8 @@ export default function SchedulePage() {
                           {ev.title ?? "（タイトルなし）"}
                         </Link>
                         <p className="text-graphite text-sm">{ev.organizations?.name ?? "団体"}</p>
+                        {ev.guest_booking_open && Date.parse(ev.event_date)>Date.now() &&
+                          <Link href={`/events/${ev.id}/reserve`} className="inline-block mt-1 font-bold text-sm underline">参加予約</Link>}
                         {ev.location && (
                           <p className="text-graphite/70 text-xs mt-0.5">{ev.location}</p>
                         )}

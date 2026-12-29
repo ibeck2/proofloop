@@ -1,5 +1,7 @@
 import { Resend } from "resend";
 import { NextResponse } from "next/server";
+import { getBearerToken,createSupabaseWithBearer } from "@/lib/supabaseRoute";
+import { SITE_URL } from "@/lib/site-url";
 import { RESEND_FROM } from "@/lib/email/resendFrom";
 
 function escapeHtml(text: string): string {
@@ -51,7 +53,7 @@ function buildApplyEmailHtml(
                 <strong style="color:#0f172a;">${club}</strong>の管理者様
               </p>
               <p style="margin:0 0 20px;font-size:15px;line-height:1.8;color:#475569;">
-                <strong style="color:#0f172a;">${uni}</strong>の<strong style="color:#0f172a;">${applicant}</strong>さんから新規エントリーがありました。早速「入会応募者管理」を開いて、チャットで面接の日程調整などを進めましょう！
+                <strong style="color:#0f172a;">${uni}</strong>の<strong style="color:#0f172a;">${applicant}</strong>さんから新規エントリーがありました。早速「新歓・入会選考」を開いて、チャットで面接の日程調整などを進めましょう！
               </p>
               <table role="presentation" cellspacing="0" cellpadding="0" style="margin:28px auto 0;">
                 <tr>
@@ -83,41 +85,32 @@ export async function POST(request: Request) {
       );
     }
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json(
-        { error: "リクエストボディの解析に失敗しました" },
-        { status: 500 }
-      );
-    }
-
-    const b = body as Record<string, unknown>;
-    const email = typeof b.email === "string" ? b.email.trim() : "";
-    const clubNameRaw = typeof b.clubName === "string" ? b.clubName.trim() : "";
-    const applicantName =
-      typeof b.applicantName === "string" ? b.applicantName.trim() : "";
-    const applicantUniversity =
-      typeof b.applicantUniversity === "string"
-        ? b.applicantUniversity.trim()
-        : "";
-    const atsUrl = typeof b.atsUrl === "string" ? b.atsUrl.trim() : "";
-
-    if (!email) {
-      return NextResponse.json(
-        { error: "送信先メールアドレス（email）が必要です" },
-        { status: 500 }
-      );
-    }
-
-    if (!atsUrl) {
-      return NextResponse.json(
-        { error: "ATSのURL（atsUrl）が必要です" },
-        { status: 500 }
-      );
-    }
-
+    const token=getBearerToken(request);
+    if(!token) return NextResponse.json({error:"ログインしてください"},{status:401});
+    const supabase=createSupabaseWithBearer(token);
+    const {data:{user},error:authError}=await supabase.auth.getUser(token);
+    if(authError || !user) return NextResponse.json({error:"本人確認が必要です"},{status:401});
+    const b=await request.json().catch(()=>null);
+    const id=b?.applicationId;
+    if(typeof id!=="string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id))
+      return NextResponse.json({error:"応募情報をご確認ください"},{status:400});
+    const [entry,recipient,student]=await Promise.all([
+      supabase.from("applications").select("organization_id").eq("id",id).eq("user_id",user.id).eq("is_chat_only",false).maybeSingle(),
+      supabase.rpc("club_entry_contact_v87",{p_application:id}),
+      supabase.from("profiles").select("full_name,display_name,university").eq("id",user.id).maybeSingle()
+    ]);
+    if(!entry.data || !recipient.data)return NextResponse.json({error:"通知対象がありません"},{status:404});
+    const orgId=entry.data.organization_id;
+    const [org,contact]=await Promise.all([
+      supabase.from("organizations").select("name").eq("id",orgId).maybeSingle(),
+      supabase.from("profiles").select("contact_email").eq("id",recipient.data).maybeSingle()
+    ]);
+    const email=contact.data?.contact_email?.trim();
+    if(!email || !org.data) return NextResponse.json({error:"宛先を確認できません"},{status:404});
+    const clubNameRaw=org.data.name || "団体";
+    const applicantName=student.data?.full_name || student.data?.display_name || "応募者";
+    const applicantUniversity=student.data?.university || "（大学名未設定）";
+    const atsUrl=SITE_URL+"/club/ats?orgId="+encodeURIComponent(orgId);
     const clubNameForSubject = sanitizeSubjectPart(clubNameRaw);
     const subject = `【ProofLoop】${clubNameForSubject}に新しいエントリーが届きました！`;
 
@@ -134,7 +127,7 @@ export async function POST(request: Request) {
       to: email,
       subject,
       html,
-    });
+    },{idempotencyKey:"club-application/"+id.toLowerCase()});
 
     if (error) {
       return NextResponse.json(

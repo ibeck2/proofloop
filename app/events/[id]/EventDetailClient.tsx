@@ -16,7 +16,7 @@ import type { EventDetailRow } from "./page";
 
 function formatEventDate(iso: string) {
   const d = new Date(iso);
-  return d.toLocaleString("ja-JP", {
+  return d.toLocaleString("ja-JP", {timeZone:"Asia/Tokyo",
     year: "numeric",
     month: "long",
     day: "numeric",
@@ -121,12 +121,16 @@ export default function EventDetailClient({ event }: Props) {
               </button>
             </div>
 
+            {event.guest_booking_open && <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg bg-mist px-4 py-3">
+              <Link href={`/events/${event.id}/reserve`} className="rounded-lg bg-ink px-5 py-3 font-bold text-paper">参加予約・予約の確認</Link>
+              <p className="text-sm">「保存する」だけでは参加予約は完了しません。</p>
+            </div>}
             <dl className="space-y-4 text-graphite">
               <div>
                 <dt className="text-xs font-bold text-graphite/70 uppercase tracking-wider mb-1">開催日時</dt>
                 <dd className="flex items-center gap-2 text-lg font-numeric tabular-nums text-graphite">
                   <CalendarDays className="w-5 h-5 text-ink" aria-hidden="true" />
-                  {formatEventDate(event.event_date)}
+                  {formatEventDate(event.event_date)}（日本時間）
                 </dd>
               </div>
               {event.location && (

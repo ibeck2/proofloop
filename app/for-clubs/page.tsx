@@ -366,7 +366,7 @@ export default function ForClubsPage() {
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center">
           <div className="order-2 lg:order-1 space-y-6">
             <div className="inline-flex items-center gap-2 bg-mist px-3 py-1.5 text-xs font-bold text-ink">
-              <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />02 ／ 入会応募者管理
+              <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />02 ／ 新歓・入会選考
             </div>
             <h2 className="font-mincho text-2xl md:text-3xl font-black text-ink leading-snug">
               「あの子、もう連絡した？」を<br />なくす。

@@ -18,7 +18,7 @@ function isUniversityEmail(email: string) {
   // Preserve the original login exception. Admin access always uses the database role.
   if (email === "ibeckzoom@gmail.com") return true;
   const domain = email.split("@")[1];
-  return !!domain && (domain.endsWith(".ac.jp") || domain.endsWith(".waseda.jp") ||
+  return !!domain && (domain.endsWith(".ac.jp") || domain==="waseda.jp" || domain.endsWith(".waseda.jp") ||
     domain === "keio.jp" || domain.endsWith(".keio.jp"));
 }
 
@@ -144,6 +144,7 @@ export default function LoginPage() {
           <Link className={linkStyle} href="/account/password">初回パスワードを設定する</Link>
         </div>
       )}
+      {eventPath && tab==="student" && <p className="mb-4 text-sm">{eventPath.startsWith("/organizations/")?"ログイン後、団体ページに戻って応募や問い合わせができます。":"ログイン後、選択したイベントの予約画面に戻ります。"}</p>}
       {manage && tab === "student" && <p className="mb-4 text-sm">ログイン後、団体の登録・管理者申請に戻ります。</p>}
       <form key={tab} onSubmit={submit} className="space-y-5">
         <div>

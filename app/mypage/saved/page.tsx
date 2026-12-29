@@ -26,6 +26,7 @@ type SavedEventWithDetails = {
   id: string;
   title: string | null;
   event_date: string;
+  guest_booking_open: boolean;
   location: string | null;
   description: string | null;
   organization_id: string;
@@ -87,7 +88,7 @@ export default function MypageSavedPage() {
     (async () => {
       try {
         const { data, error } = await supabase.from("saved_events")
-          .select("event_id, events ( id, title, event_date, location, description, organization_id, organizations ( name ) )")
+          .select("event_id, events ( id, title, event_date, guest_booking_open, location, description, organization_id, organizations ( name ) )")
           .eq("user_id", userId);
         if (error) throw error;
         const list = (data ?? []).map((r) => normalizeJoinedRow(asRow<{ events: SavedEventWithDetails | SavedEventWithDetails[] | null }>(r).events))
@@ -298,6 +299,7 @@ export default function MypageSavedPage() {
                     </span>
                   </Link>
                   <div className="flex flex-wrap justify-between items-center gap-2 text-sm py-2">
+                    {ev.guest_booking_open && <Link className="font-bold underline text-ink" href={`/events/${ev.id}/reserve`}>参加予約・予約の確認</Link>}
                     {ev.organization_id && <Link href={`/organizations/${ev.organization_id}`} className="font-bold text-ink hover:underline">主催団体を見る</Link>}
                     <button type="button" disabled={busy.has("event" + ev.id)}
                       onClick={() => void remove("event", ev.id)}

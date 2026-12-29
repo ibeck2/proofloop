@@ -1,140 +1,100 @@
 "use client";
-
+import {clubOp} from "@/lib/clubOps";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { ArrowLeft, ExternalLink, Video, MessageCircle } from "lucide-react";
-import { Button } from "@/components/ui";
+import {useParams} from "next/navigation";
+import {useEffect,useState} from "react";
+import {supabase} from "@/lib/supabase";
+import {interviewTime} from "@/lib/interviewTime";
 
-const STEPS = ["エントリー", "ES提出", "面接", "最終結果"] as const;
-type StepId = (typeof STEPS)[number];
-
-// モック: 応募者の選考進捗（id に応じて変える場合は API に差し替え）
-const MOCK_SELECTION = {
-  currentStepIndex: 1, // 0: エントリー, 1: ES提出, 2: 面接, 3: 最終結果
-  clubName: "明治大学 広告研究会",
-  esFormUrl: "https://forms.google.com/example",
-  interviewDate: "2024年4月20日（土）14:00",
-  interviewZoomUrl: "https://zoom.us/j/example",
-};
-
-export default function SelectionTrackerPage() {
-  const params = useParams();
-  const id = typeof params?.id === "string" ? params.id : "";
-  const { currentStepIndex, clubName, esFormUrl, interviewDate, interviewZoomUrl } = MOCK_SELECTION;
-
-  return (
-    <div className="bg-mist text-graphite font-body min-h-screen pb-20 md:pb-8">
-      <main className="max-w-[560px] mx-auto px-4 py-8 md:py-12">
-        <div className="mb-2">
-          <Link href="/club/profile" className="text-ink text-sm font-bold hover:underline flex items-center gap-1">
-            <ArrowLeft className="w-[18px] h-[18px]" aria-hidden="true" />
-            プロフィールに戻る
-          </Link>
-        </div>
-        <h1 className="font-mincho text-ink text-xl font-bold mb-1">選考進捗</h1>
-        <p className="text-graphite text-sm mb-8">{clubName}</p>
-
-        {/* ステップインジケーター */}
-        <div className="mb-10">
-          <div className="flex items-center justify-between gap-1">
-            {STEPS.map((step, index) => (
-              <div key={step} className="flex flex-1 items-center">
-                <div className="flex flex-col items-center flex-1">
-                  <div
-                    className={`w-8 h-8 flex items-center justify-center text-sm font-bold border-2 ${
-                      index === currentStepIndex
-                        ? "bg-seal border-seal text-paper"
-                        : index < currentStepIndex
-                          ? "bg-ink border-ink text-paper"
-                          : "bg-paper border-rule text-graphite"
-                    }`}
-                  >
-                    {index + 1}
-                  </div>
-                  <span
-                    className={`mt-2 text-xs font-bold ${
-                      index === currentStepIndex ? "text-seal" : index < currentStepIndex ? "text-ink" : "text-graphite"
-                    }`}
-                  >
-                    {step}
-                  </span>
-                </div>
-                {index < STEPS.length - 1 && (
-                  <div
-                    className={`flex-1 h-0.5 min-w-[8px] ${
-                      index < currentStepIndex ? "bg-ink" : "bg-rule"
-                    }`}
-                  />
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* 現在のステップに応じたアクションカード */}
-        <div className="bg-paper border border-rule p-6 mb-8">
-          {currentStepIndex === 0 && (
-            <>
-              <h2 className="text-ink font-bold text-lg mb-2">エントリー完了</h2>
-              <p className="text-graphite text-sm leading-relaxed mb-6">
-                エントリーが完了しました。次のステップ「ES提出」のご案内が届き次第、この画面に表示されます。
-              </p>
-            </>
-          )}
-          {currentStepIndex === 1 && (
-            <>
-              <h2 className="text-ink font-bold text-lg mb-2">エントリーシートを提出してください</h2>
-              <p className="text-graphite text-sm leading-relaxed mb-6">
-                指定のフォームからエントリーシートを提出してください。提出期限にご注意ください。
-              </p>
-              <Link
-                href={esFormUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 bg-ink text-paper px-6 py-3 font-bold text-sm hover:bg-ink/90 transition-colors"
-              >
-                <ExternalLink className="w-[18px] h-[18px]" aria-hidden="true" />
-                ESフォームを開く（外部サイト）
-              </Link>
-            </>
-          )}
-          {currentStepIndex === 2 && (
-            <>
-              <h2 className="text-ink font-bold text-lg mb-2">オンライン面接のご案内</h2>
-              <p className="text-graphite text-sm leading-relaxed mb-4">
-                以下の日時にオンライン面接を実施します。開始時刻の5分前までにZoomにアクセスしてください。
-              </p>
-              <p className="text-ink font-bold text-base mb-6">{interviewDate}</p>
-              <Link
-                href={interviewZoomUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 bg-ink text-paper px-6 py-3 font-bold text-sm hover:bg-ink/90 transition-colors"
-              >
-                <Video className="w-[18px] h-[18px]" aria-hidden="true" />
-                オンライン面接（Zoom）に参加する
-              </Link>
-            </>
-          )}
-          {currentStepIndex === 3 && (
-            <>
-              <h2 className="text-ink font-bold text-lg mb-2">最終結果</h2>
-              <p className="text-graphite text-sm leading-relaxed mb-6">
-                選考結果は、団体からメッセージでお知らせします。ご不明点は下のボタンから団体へお問い合わせください。
-              </p>
-            </>
-          )}
-        </div>
-
-        {/* 団体とのメッセージリンク */}
-        <Link
-          href={`/companymessage${id ? `?club=${id}` : ""}`}
-          className="flex items-center justify-center gap-2 w-full py-4 border-2 border-ink text-ink font-bold text-sm hover:bg-mist transition-colors"
-        >
-          <MessageCircle className="w-6 h-6" aria-hidden="true" />
-          この団体にメッセージを送る
-        </Link>
-      </main>
-    </div>
-  );
+type Step={name:string;description?:string;url?:string};
+type Entry={current_step:string;status:string;organizations:{name:string;selection_flow:Step[]}|null};
+type Option={id:string;starts_at:string;ends_at:string;mine:boolean};
+type Slot={starts_at:string;ends_at:string;venue:string};
+function destination(value:string){
+  return /^https:\/\/[^\s]+$/i.test(value)
+    ? <a href={value} className="underline break-all" target="_blank" rel="noopener noreferrer">{value}</a>
+    : <span className="break-all">{value}</span>;
+}
+export default function Selection(){
+  const {id}=useParams<{id:string}>();
+  return <Detail key={id} id={id}/>;
+}
+function Detail({id}:{id:string}){
+  const [entry,setEntry]=useState<Entry|null>(null);
+  const [slots,setSlots]=useState<Slot[]>([]);
+  const [notice,setNotice]=useState("読み込み中…");
+  const [retry,update]=useState(0);
+  const [offers,show]=useState<Option[]>([]);
+  const [busy,lock]=useState(false);
+  const [message,tell]=useState("");
+  async function reserve(o:Option){
+    if(busy||(o.mine&&!confirm("予約を取り消しますか？")))return;
+    lock(true);
+    try{await clubOp(null,o.mine?"cancel":"book",{app:id,id:o.id});tell(o.mine?"予約を取り消しました。":"予約しました。")}
+    catch{tell("予約状況が変わりました。最新の予定を確認してください。")}
+    finally{show([]);update(x=>x+1);lock(false)}
+  }
+  useEffect(()=>{
+    let seq=0;
+    async function load(){
+      const ticket=++seq;
+      try{
+        const {data:{user}}=await supabase.auth.getUser();
+        const result=user && /^[a-f\d-]{36}$/i.test(id) ? await supabase.from("applications")
+          .select("current_step,status,organizations(name,selection_flow)")
+          .eq("user_id",user.id).eq("id",id).or("is_chat_only.is.null,is_chat_only.eq.false").maybeSingle():null;
+        if(ticket!==seq)return;
+        if(result?.error)throw result.error;
+        if(!result?.data){setEntry(null);setNotice("この応募は表示できません。");return}
+        const res=await supabase.rpc("my_interviews_v89",{p_application:id});
+        if(ticket!==seq)return;
+        if(res.error)throw res.error;
+        const options=await clubOp<Option[]>(null,"slots",{app:id});
+        if(ticket!==seq)return;
+        show(options);
+        setEntry(result.data as unknown as Entry);
+        setSlots(res.data||[]);
+        setNotice("");
+      }catch{if(ticket===seq){setEntry(null);setNotice("情報を取得できませんでした。")}}
+    }
+    const {data}=supabase.auth.onAuthStateChange((event)=>{
+      if(event==="SIGNED_OUT"||event==="SIGNED_IN"){
+        ++seq;setEntry(null);setNotice("読み込み中…");update(n=>n+1);
+      }
+    });
+    void load();
+    window.addEventListener("focus",load);
+    const timer=setInterval(load,60000);
+    return ()=>{++seq;clearInterval(timer);window.removeEventListener("focus",load);data.subscription.unsubscribe()};
+  },[id,retry]);
+  const org=entry?.organizations;
+  const steps=Array.isArray(org?.selection_flow)?org.selection_flow.filter(s=>typeof s?.name==="string"):[];
+  const current=steps.findIndex(s=>s.name===entry?.current_step);
+  return <main className="max-w-2xl mx-auto px-5 py-8 space-y-6">
+    <Link href="/mypage/applications#entries" className="underline">応募一覧に戻る</Link>
+    <h1 className="font-bold text-2xl">{org?.name} 面接予定・選考状況</h1>
+    {notice && <p role="status">{notice}</p>}
+    {entry && <>
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold">面接予定（日本時間）</h2>
+        {!slots.length && <p>面接予定はありません。</p>}
+        {slots.map(s=><article key={s.starts_at} className="border border-rule rounded-xl p-4">
+          <p className="font-bold">{interviewTime(s.starts_at,s.ends_at)}</p>
+          {destination(s.venue)}
+        </article>)}
+        {message&&<p role="status">{message}</p>}
+        {offers.map(o=><div key={o.id} className="flex flex-wrap justify-between gap-2 border-t py-3">
+          {interviewTime(o.starts_at,o.ends_at)}
+          <button className="underline font-bold" disabled={busy} onClick={()=>reserve(o)}>{o.mine?"予約を取り消す":"この枠を予約"}</button>
+        </div>)}
+      </section>
+      <Link className="block underline" href={`/mypage/messages?app=${id}`}>団体にメッセージを送る</Link>
+      <h2 className="font-bold">選考状況　{entry.current_step||"未設定"}</h2>
+      <ol className="space-y-3">{steps.map((s,i)=><li key={i} className="border-l-2 pl-4" aria-current={i===current?"step":undefined}>
+        <strong>{i+1}. {s.name}{i===current?"（現在）":i<current?"（通過）":""}</strong>
+        {i===current && <><p>{s.description}</p>{s.url && destination(s.url)}</>}
+      </li>)}</ol>
+    </>}
+    <button className="border px-4 py-2 rounded-md" onClick={()=>update(n=>n+1)}>再読み込み</button>
+  </main>;
 }

@@ -1,0 +1,1 @@
+import pack from '@sparticuz/chromium';import {chromium} from 'playwright-core';export const launch=async()=>chromium.launch({executablePath:await pack.executablePath(),args:pack.args.filter(a=>!a.includes('single-process'))})

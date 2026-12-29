@@ -1,0 +1,1 @@
+let c=new(require('pg').Client)();c.connect().then(()=>c.query("grant all on all tables in schema storage to service_role;grant select,insert,delete,update on storage.objects to authenticated; grant select on storage.buckets to authenticated;")).then(()=>c.end())

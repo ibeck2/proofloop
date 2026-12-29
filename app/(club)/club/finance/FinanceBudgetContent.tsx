@@ -121,6 +121,8 @@ export default function FinanceBudgetContent() {
     );
   }
 
+  if (!canManage) return warning;
+
   return (
     <div className="p-6 md:p-10">
       {warning}
@@ -138,9 +140,6 @@ export default function FinanceBudgetContent() {
           {orgName}
           {period && `・${period.name}`}
         </p>
-        {!canManage && (
-          <p className="text-graphite text-xs mt-2">閲覧のみ可能です（編集には会計担当の権限が必要です）。</p>
-        )}
       </div>
 
       {!period && failed ? null : !period ? (

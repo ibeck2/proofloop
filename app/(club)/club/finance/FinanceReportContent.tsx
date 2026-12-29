@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Download } from "lucide-react";
-import { useFinanceData } from "./useFinanceData";
+import { readFinance, useFinanceData } from "./useFinanceData";
+import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
@@ -14,8 +15,11 @@ function yen(n: number): string { return `¥${n.toLocaleString("ja-JP")}`; }
 
 export default function FinanceReportContent() {
   const { loading: ctxLoading, activeOrgId: orgId, activeOrgName: orgName, isReady, hasNoMemberships } = useClubOrganization();
-  const { period, categories, projects, txns, budgets, loading, failed, warning } = useFinanceData(orgId, "report");
+  const { period, categories, txns, budgets, loading, failed, warning, canManage, load } = useFinanceData(orgId, "report");
   const [exporting, setExporting] = useState(false);
+
+  const attempt = useRef(0);
+  useEffect(() => () => { attempt.current++; }, [orgId, canManage]);
 
   const agg = useMemo(() => aggregateByCategory(categories, txns, budgets), [categories, txns, budgets]);
   const income = agg.filter((a) => a.kind === "income");
@@ -23,26 +27,47 @@ export default function FinanceReportContent() {
   const summary = period ? summarize(period.opening_balance, txns) : null;
 
   const handleExport = async () => {
-    if (!period || !summary) return;
+    if (!period || !summary || !orgId || failed || exporting || !canManage) return;
+    const ticket = ++attempt.current;
     setExporting(true);
     try {
+      // Use a fresh, authorized snapshot even during the gap between two sync checks.
+      const latest = await readFinance(orgId, "report");
+      if (attempt.current !== ticket) return;
+      const current = latest.periods[0];
+      if (!current || current.id !== period.id) {
+        toast.error("会計期間が変わりました。内容を確認し、もう一度出力してください。");
+        await load();
+        return;
+      }
+      const totals = aggregateByCategory(latest.categories, latest.txns, latest.budgets);
       const data: FinanceReportData = {
         orgName: orgName ?? "団体",
-        period,
-        summary,
-        incomeRows: income,
-        expenseRows: expense,
-        ledgerRows: buildLedgerRows(period.opening_balance, txns, categories, projects),
+        period: current,
+        summary: summarize(current.opening_balance, latest.txns),
+        incomeRows: totals.filter((row) => row.kind === "income"),
+        expenseRows: totals.filter((row) => row.kind === "expense"),
+        ledgerRows: buildLedgerRows(current.opening_balance, latest.txns, latest.categories, latest.projects),
       };
       const blob = await buildFinanceWorkbookBlob(data);
+      if (attempt.current !== ticket) return;
+      const { data: access, error } = await supabase.rpc("club_sync_v86", { p_org: orgId });
+      if (attempt.current !== ticket) return;
+      if (error || !access?.access?.finance) {
+        toast.error("会計の出力権限を確認できませんでした。");
+        await load();
+        return;
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = reportFileName(data.orgName, period.name);
+      a.download = reportFileName(data.orgName, current.name);
       a.click();
       URL.revokeObjectURL(url);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Excelの生成に失敗しました");
+    } catch {
+      if (attempt.current !== ticket) return;
+      toast.error("Excelを出力できませんでした。会計権限と接続を確認してください。");
+      await load();
     } finally {
       setExporting(false);
     }

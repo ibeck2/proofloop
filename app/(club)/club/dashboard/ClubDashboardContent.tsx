@@ -1,4 +1,5 @@
 "use client";
+import Operations from "./Operations";
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -255,10 +256,11 @@ function ClubDashboardForOrganization() {
         </Link>
       </div>
 
+      <Operations key={orgId} org={orgId} />
       <nav aria-label="よく使う機能" className="flex flex-wrap gap-2 mb-6">
         {[
           ["/club/tasks","共有タスク"],["/club/schedule","日程調整"],["/club/events","イベント・予約"],
-          ["/club/finance",access?.finance?"会計を記録":"会計を見る"],
+          ...(access?.finance?[["/club/finance","会計を記録"]]:[]),
           ...(access?.recruit?[["/club/ats","応募・選考"]]:[]),
           ["/club/settings/members",access?.people?"招待・権限":"部員名簿"]
         ].map(([url,label])=><Link key={url} className="bg-paper border border-rule rounded px-4 py-3 font-bold text-sm hover:bg-mist" href={withOrgQuery(url)}>{label}</Link>)}

@@ -21,9 +21,12 @@ type Snapshot = {
   canManage: boolean;
 };
 
-async function read(orgId: string, page: Page): Promise<Snapshot> {
+class FinanceUnavailable extends Error {}
+
+export async function readFinance(orgId: string, page: Page): Promise<Snapshot> {
   const { data, error } = await supabase.rpc("pl_finance_snapshot", { p_org: orgId, p_page: page });
-  if (error || !data) throw error ?? new Error("所属を確認できませんでした");
+  if (error && error.code !== "42501") throw error;
+  if (error || data?.canManage !== true) throw new FinanceUnavailable();
   return data;
 }
 
@@ -46,23 +49,30 @@ async function initialize(orgId: string, snapshot: Snapshot) {
 export function useFinanceData(orgId: string | null, page: Page) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [failed, setFailed] = useState(false);
+  const [denied, setDenied] = useState(false);
   const serial = useRef(0);
   const load = useCallback(async () => {
     if (!orgId) return;
     const request = ++serial.current;
     try {
-      let next = await read(orgId, page);
+      let next = await readFinance(orgId, page);
       if (request !== serial.current) return;
       if (page === "ledger" && next.canManage && (!next.periods.length || !next.categories.length)) {
         await initialize(orgId, next);
-        next = await read(orgId, page);
+        next = await readFinance(orgId, page);
         if (!next.periods.length || !next.categories.length) throw new Error("初期設定に失敗しました");
       }
       if (request !== serial.current) return;
+      setDenied(false);
       setSnapshot(next);
       setFailed(false);
-    } catch {
-      if (request === serial.current) setFailed(true);
+    } catch (error) {
+      if (request !== serial.current) return;
+      if (error instanceof FinanceUnavailable) {
+        setSnapshot(null);
+        setDenied(true);
+      }
+      setFailed(true);
     }
   }, [orgId, page]);
   useEffect(() => {
@@ -70,7 +80,9 @@ export function useFinanceData(orgId: string | null, page: Page) {
     return () => { serial.current++; };
   }, [load]);
   useClubSync(orgId, "finance", load);
-  const warning = failed ? (
+  const warning = denied ? (
+    <p role="alert" className="p-6 text-graphite">会計は代表と会計担当者のみ利用できます。</p>
+  ) : failed ? (
     <div role="alert" className="p-4 border border-seal rounded-lg text-sm my-3">
       最新の会計データを取得できませんでした。
       <button type="button" className="underline" onClick={load}>再読込</button>

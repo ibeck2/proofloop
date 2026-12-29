@@ -44,7 +44,7 @@ const PERMISSION_LABELS: Array<{
   { key: "can_manage_posts", label: "投稿管理" },
   { key: "can_manage_members", label: "メンバー管理" },
   { key: "can_manage_applications", label: "応募者管理" },
-  { key: "can_manage_finance", label: "会計・財務の管理（会計担当）" },
+  { key: "can_manage_finance", label: "会計の閲覧・編集・領収書・Excel出力" },
 ];
 
 function roleLabel(role: string): string {

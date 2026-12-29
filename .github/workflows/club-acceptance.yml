@@ -1,0 +1,34 @@
+name: ProofLoop club acceptance
+on:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: club-qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  club-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix scripts/club-e2e --no-audit --no-fund
+      - run: node scripts/club-e2e/node_modules/@embedded-postgres/linux-x64/scripts/hydrate-symlinks.js
+      - run: npm test -- --maxWorkers=3
+      - name: Run local services and browser tests
+        shell: bash
+        run: |
+          set -eo pipefail
+          unset CLUB_QA_TOOLS CLUB_QA_PREBUILT
+          bash scripts/club-e2e/run.sh | tee "$RUNNER_TEMP/results.log"
+          grep '^PASS ' "$RUNNER_TEMP/results.log" >> "$GITHUB_STEP_SUMMARY"

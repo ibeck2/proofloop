@@ -1,4 +1,5 @@
 "use client";
+import {clubOp} from "@/lib/clubOps";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
@@ -235,6 +236,16 @@ export default function ClubSchedulePollDetailPage() {
     }
   };
 
+  const [sent,setSent]=useState("");
+  async function remindHere(){
+    if(!poll||remindSending)return;
+    setRemindSending(true);
+    try{
+      const count=await clubOp<number>(poll.organization_id,"remind",{id:pollId});
+      setSent(count+"人に通知しました。自分・全回答者・本日通知済みの人は除外しています。");
+    }catch{setSent("通知できませんでした。日程の確定状況と権限をご確認ください。")}
+    finally{setRemindSending(false)}
+  }
   const handleRemind = async () => {
     const pollOrgId = poll?.organization_id ?? null;
     if (!pollOrgId || !userId || !poll) return;
@@ -391,7 +402,9 @@ export default function ClubSchedulePollDetailPage() {
         </table>
       </div>
 
-      <div className="mb-4 flex items-center justify-between">
+      {canDecide&&!candidates.some(c=>c.is_decided)&&<button className="underline font-bold mb-3" disabled={remindSending||!reminderTargets.length} onClick={remindHere}>未回答者にサイト内で通知</button>}
+      <p role="status">{sent}</p>
+      <div className="mb-4 flex flex-wrap items-center justify-between">
         <h3 className="text-lg font-bold text-ink">回答状況（{members.length}人中）</h3>
         <Button
           variant="outlineMuted"

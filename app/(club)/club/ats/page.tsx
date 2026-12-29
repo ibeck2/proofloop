@@ -1,4 +1,5 @@
 "use client";
+import Interviews from "./Interviews";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
@@ -220,13 +221,17 @@ export default function ClubAtsPage() {
 
     const { data: profileRows } = await supabase
       .from("profiles")
-      .select("id, display_name, university, faculty, enrollment_year, email")
+      .select("id, display_name, full_name, university, faculty, enrollment_year, admission_year, email")
       .in("id", userIds);
     if (outdated()) return;
 
     const profileMap = new Map<string, NonNullable<ApplicationWithProfile["profiles"]>>();
     for (const p of profileRows ?? []) {
-      profileMap.set((p as { id: string }).id, p as NonNullable<ApplicationWithProfile["profiles"]>);
+      profileMap.set(p.id, {
+          ...p,
+          display_name: p.display_name?.trim() || p.full_name || null,
+          enrollment_year: p.enrollment_year || p.admission_year || null,
+        } as NonNullable<ApplicationWithProfile["profiles"]>);
     }
 
     setApplications(
@@ -490,12 +495,12 @@ export default function ClubAtsPage() {
     <div className="p-6 md:p-10">
       <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-ink font-mincho">入会応募者管理</h1>
+          <h1 className="text-2xl font-bold text-ink font-mincho">新歓・入会選考</h1>
           {orgName && (
             <p className="text-graphite text-sm mt-1">{orgName} の応募者を管理します</p>
           )}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 flex-wrap">
           <Link
             href={withOrgQuery("/club/messages")}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-rule text-graphite hover:bg-mist font-medium text-sm transition-colors"
@@ -514,6 +519,7 @@ export default function ClubAtsPage() {
         </div>
       </div>
 
+      {orgId && <Interviews key={orgId} org={orgId} apps={applications} />}
       {/* ファネル分析ダッシュボード */}
       <div className="mb-6 rounded-xl border border-rule bg-paper p-5 shadow-sm">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-4">
