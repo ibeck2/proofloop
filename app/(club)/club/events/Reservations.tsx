@@ -1,23 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useState,useMemo,useCallback,useEffect,useRef } from "react";
+import { useState,useCallback,useEffect,useRef } from "react";
 import { useClubOrganization } from "@/contexts/ClubOrganizationContext";
 import { supabase } from "@/lib/supabase";
 import { useClubSync } from "@/lib/clubSync";
-import { reachMatrix } from "@/lib/reachQr";
+import { useSearchParams } from "next/navigation";
+import { Qr,EventTicket } from "@/components/EventQr";
+import { ticketKey } from "@/lib/eventTicket";
 
 type Booking={id:string; mine:boolean; attended:boolean; pl_revision:number; name:string; guest:boolean};
 type Props={event:{id:string;organization_id:string;event_date:string;guest_booking_open:boolean};focused:boolean};
 const action="rounded border border-rule bg-paper text-ink font-medium text-sm px-3 py-2 hover:bg-mist disabled:opacity-50";
-function Qr({url,guest}:{url:string;guest:boolean}){
-  const grid=useMemo(()=>reachMatrix(url),[url]);
-  if(!grid) return <p>このURLは下の欄からコピーしてください。</p>;
-  return <svg aria-label={guest?"学生向け参加予約QRコード":"団体メンバー用の参加予約QRコード"} role="img" width="202" height="202" viewBox={[-4,-4,grid.length+8,grid.length+8].join(" ")} shapeRendering="crispEdges">
-    <rect x="-4" y="-4" width="100%" height="100%" fill="#fff"/>
-    <path fill="#000" d={grid.map((row,y)=>row.map((v,x)=>v?"M"+x+" "+y+"h1v1h-1z":"").join("")).join("")}/>
-  </svg>;
-}
 export default function Reservations({event,focused}:Props){
   const {actorId,access}=useClubOrganization();
   const org=event.organization_id, manager=!!access?.posts;
@@ -34,22 +28,25 @@ export default function Reservations({event,focused}:Props){
   const url=origin+path;
   useEffect(()=>setOrigin(location.origin),[]);
   useEffect(()=>{say("");},[path]);
+  const scan=useSearchParams().get("b");
+  const reception=manager && focused && !!scan;
   const read=focused || panel==="list";
   const load=useCallback(async()=>{
     if(!read) return;
     const rev=++version.current;
     try{
       const {data,error}=await supabase.rpc("pl_event_roster_v87",{
-        p_event:event.id,p_all:manager && panel==="list"
+        p_event:event.id,p_all:reception || (manager && panel==="list")
       });
       if(error) throw error;
       const rows:Booking[]=data??[];
       if(version.current===rev){setBookings(rows);fail(false);}
     } catch { if(version.current===rev)fail(true); }
-  },[org,event.id,read,panel,manager,actorId]);
+  },[org,event.id,read,panel,manager,actorId,reception,scan]);
   useEffect(()=>{setBookings(null);void load();return ()=>{version.current++;};},[load]);
   useClubSync(org,"events",load);
   const mine=bookings?.find(b=>b.mine);
+  const target=reception ? bookings?.find(b=>ticketKey(b.id)===scan) : undefined;
   const closed=Date.parse(event.event_date)<=Date.now();
   async function change(kind:"reserve"|"cancel"|"check",row?:Booking){
     if(busy || !actorId || failed) return;
@@ -75,10 +72,20 @@ export default function Reservations({event,focused}:Props){
   }
   return <div className="mt-4 space-y-3">
     <p className="text-xs font-bold text-graphite/80">{guest?"団体外の学生も予約可":"団体メンバー限定"}{manager && (guest?" ・ 共有リンクは学生向けです":"")}</p>
+    {reception && !failed && <section className="rounded border border-rule p-3 space-y-2">
+      <h5 className="font-bold">当日受付</h5>
+      {!bookings ? <p>予約を確認しています…</p> : !target ? <p>該当する予約がありません。最新のQRをご確認ください。</p> :
+        <><p className="font-bold text-lg">{target.name}（{target.guest?"学生枠":"部員枠"}）</p>
+          {target.attended ? <p role="status">受付済み</p> :
+            <button type="button" className={action} disabled={busy} onClick={()=>void change("check",target)}>出席にする</button>}</>}
+    </section>}
+    {!manager && focused && scan && <p>受付はイベント管理者の端末で行ってください。</p>}
+    {focused && !scan && mine && !mine.attended && !failed &&
+      <EventTicket org={org} event={event.id} booking={mine.id}/>}
     <div className="flex flex-wrap gap-2">
       {!focused && <Link className={action} href={memberPath}>{guest?"自分の参加予約":"予約ページ"}</Link>}
       {guest && <Link className={action} href={path}>学生向け予約ページ</Link>}
-      {focused && bookings && !failed && (closed || mine?.attended ?
+      {focused && !scan && bookings && !failed && (closed || mine?.attended ?
         <span>{mine?.attended?"出席済み":mine?"予約済み・受付終了":"受付終了"}</span> :
         <button type="button" className={action} disabled={busy} onClick={()=>void change(mine?"cancel":"reserve",mine)}>{mine?"予約を取り消す":"参加を予約する"}</button>)}
       {manager && <>
@@ -86,7 +93,7 @@ export default function Reservations({event,focused}:Props){
           try{await navigator.clipboard.writeText(url);say("予約URLをコピーしました。");}
           catch{show("qr");say("下の予約URLを選択してコピーしてください。");}
         }}>URLコピー</button>
-        <button type="button" className={action} aria-expanded={panel==="qr"} onClick={()=>show(panel==="qr"?null:"qr")}>QRコード</button>
+        <button type="button" className={action} aria-expanded={panel==="qr"} onClick={()=>show(panel==="qr"?null:"qr")}>予約用QRコード</button>
         <button type="button" className={action} aria-expanded={panel==="list"} onClick={()=>show(panel==="list"?null:"list")}>参加者リスト</button>
       </>}
     </div>

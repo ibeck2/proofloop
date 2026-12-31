@@ -1,6 +1,7 @@
 "use client";
 
 import {useCallback, useEffect, useRef, useState} from "react";
+import {EventTicket} from "@/components/EventQr";
 import {guestCalendar} from "@/lib/guestCalendar";
 import Link from "next/link";
 import {useParams} from "next/navigation";
@@ -143,6 +144,7 @@ function Reservation({id}:{id:string}) {
             <div className="pt-5 border-t border-rule space-y-4">
               {info.booking ? <>
                 <h2 className="font-bold text-lg text-ink">{info.booking.attended?"出席済み":"予約済み"}</h2>
+                {!info.booking.attended && <EventTicket org={info.organization_id} event={info.id} booking={info.booking.id}/>}
                 {!closed && !info.booking.attended &&
                   <button type="button" disabled={busy} className={outline} onClick={()=>void save()}>予約を取り消す</button>}
               </> : info.member ? <>

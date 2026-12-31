@@ -191,7 +191,7 @@ assert.equal((await ok(o.from('finance_transactions').select().eq('amount',800))
 assert((await board(m)).claims.some(v=>v.id===claim&&v.state==='paid'))
 pass('expense approval, one ledger posting despite parallel payment')
 
-await (await import('./guest.mjs')).guest(event,accounts.other.email,pw,()=>roster(o))
+await (await import('./guest.mjs')).guest(event,accounts.other.email,pw,()=>roster(o),accounts.owner.email)
 await (await import('./browser.mjs')).test(accounts,pw,org,change,id,poll.id)
 }
 main().then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)})
