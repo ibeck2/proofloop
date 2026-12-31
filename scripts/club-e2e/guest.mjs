@@ -64,6 +64,6 @@ export async function guest(event,email,pw,roster,ownerEmail){
  await desk.getByText('受付済み',{exact:true}).waitFor()
  assert.equal(await check.count(),0)
  assert.equal((await roster())[0].attended,true)
- console.log('PASS guest ticket and manager attendance after reload')
+ console.log('CHECK guest ticket and manager attendance after reload')
  }finally{await browser.close()}
 }
