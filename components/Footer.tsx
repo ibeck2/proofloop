@@ -44,7 +44,7 @@ export default function Footer() {
             <ul className="space-y-2.5 text-sm font-body">
               <li>
                 <a href="/tokyo-venues.html" className="text-paper/70 hover:text-paper transition-colors">
-                  東京の会場検索
+                  首都圏の会場検索
                 </a>
               </li>
               {GUIDE_LINKS.map(({ href, label }) => (
