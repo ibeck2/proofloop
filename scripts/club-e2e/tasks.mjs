@@ -21,7 +21,7 @@ export async function tasks(o,m,accounts,go,click,inspect){
  const task=async()=> (await inspect()).find(t=>t.title===title)
  for(const p of [o,m]){
    p.setDefaultTimeout(7000)
-   p.on('console',x=>{if(x.type()==='error')console.log('TASK CONSOLE',x.text().slice(0,145))})
+   p.on('console',x=>{if(x.type()==='error'&&!x.text().includes('net::ERR_FAILED'))console.log('TASK CONSOLE',x.text().slice(0,145))})
    p.on('response',async r=>{
     if(r.url().endsWith('/api/emails/task-notification')){
      const data=r.request().postDataJSON()
