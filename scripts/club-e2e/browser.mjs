@@ -1,7 +1,7 @@
 import {launch} from './chrome.mjs'
 import assert from 'node:assert/strict'
 const base='http://127.0.0.1:3123'
-export async function test(accounts,pw,org,change,applicationId,pollId){
+export async function test(accounts,pw,org,change,applicationId,pollId,inspect){
  const b=await launch(),errors=[]
  async function login(k){
  let ctx=await b.newContext({viewport:k==='member'?{width:390,height:844}:{width:1440,height:900}})
@@ -30,6 +30,7 @@ export async function test(accounts,pw,org,change,applicationId,pollId){
  await m.getByText('共同作業テスト',{exact:true}).first().waitFor()
  await m.reload();await m.getByText('共同作業テスト',{exact:true}).first().waitFor()
  console.log('PASS PC task save → mobile sync → reload')
+ await (await import('./tasks.mjs')).tasks(o,m,accounts,go,click,inspect)
  await go(m,'finance');await m.getByText('この操作には担当権限が必要です').waitFor()
  await go(o,'ats');await o.getByText('QA student',{exact:false}).first().waitFor()
  console.log('PASS mobile finance denied and ATS applicant visible')

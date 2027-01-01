@@ -41,10 +41,11 @@ auth serve >"$tmp/auth" 2>&1 &
 wait_ready http://127.0.0.1:59999/health
 node init.cjs
 source ./storage.sh
+export FILE_SIZE_LIMIT=52428800
 if [[ -n "$CLUB_QA_TOOLS" ]]; then
  (cd "$TOOLS/app" && exec node dist/index.js) >"$tmp/storage" 2>&1 &
 else
- storage_id=$(docker run -d --network host -e DATABASE_URL -e STORAGE_BACKEND -e FILE_STORAGE_BACKEND_PATH=/tmp/files -e REGION -e GLOBAL_S3_BUCKET -e TENANT_ID -e AUTH_JWT_SECRET -e HOST -e PORT -e ANON_KEY -e SERVICE_KEY supabase/storage-api:v1.25.7)
+ storage_id=$(docker run -d --network host -e DATABASE_URL -e FILE_SIZE_LIMIT -e STORAGE_BACKEND -e FILE_STORAGE_BACKEND_PATH=/tmp/files -e REGION -e GLOBAL_S3_BUCKET -e TENANT_ID -e AUTH_JWT_SECRET -e HOST -e PORT -e ANON_KEY -e SERVICE_KEY supabase/storage-api:v1.25.7)
 fi
 wait_ready http://127.0.0.1:55000/status
 node grant.cjs
