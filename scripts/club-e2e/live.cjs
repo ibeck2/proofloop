@@ -200,6 +200,10 @@ pass('self booking race, automatic assignment, message, cancellation, result onc
 const poll=await ok(o.from('schedule_polls').insert({...rec,title:'面接練習',created_by:accounts.owner.id}).select().single())
 const choice=await ok(o.from('schedule_poll_candidates').insert({poll_id:poll.id,starts_at:slot.starts_at}).select().single())
 await ok(s.rpc('submit_schedule_poll_response',{p_candidate_id:choice.id,p_response:'maybe'}))
+assert((await m.rpc('decide_schedule_poll_candidate',{p_candidate_id:choice.id})).error)
+assert((await guests.other.rpc('submit_schedule_poll_response',{p_candidate_id:choice.id,p_response:'yes'})).error)
+assert.deepEqual(await ok(guests.other.from('schedule_polls').select('id').eq('id',poll.id)),[])
+console.log('SCHED OK member decision denied and other club isolated')
 await denied(m,'remind',{id:poll.id})
 assert((await runOp(o,'remind',{id:poll.id}))>0)
 assert.equal(await runOp(o,'remind',{id:poll.id}),0)
@@ -224,7 +228,25 @@ assert.equal((await ok(o.from('finance_transactions').select().eq('amount',800))
 assert((await board(m)).claims.some(v=>v.id===claim&&v.state==='paid'))
 pass('expense approval, one ledger posting despite parallel payment')
 
+// Local API only. No mail provider key in this isolated runner.
+async function remindApi(actor,key){
+ const {data:{session}}=await actor.auth.getSession()
+ const r=await fetch('http://127.0.0.1:3123/api/emails/schedule-notification',{
+  method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},
+  body:JSON.stringify({type:'schedule_poll_reminder',pollId:poll.id,recipientId:accounts[key].id,email:accounts[key].email})
+ })
+ return r.ok?(await r.json()).reason:r.status
+}
+assert.equal(await remindApi(m,'finance'),403)
+assert.equal(await remindApi(o,'owner'),403)
+assert.equal(await remindApi(o,'other'),403)
+assert.equal(await remindApi(o,'student'),'not_pending')
+assert.equal(await remindApi(o,'member'),'resend_api_key_missing')
+console.log('SCHED OK reminder API checks member, sender, outsider and completed response')
 await (await import('./guest.mjs')).guest(event,accounts.other.email,pw,()=>roster(o),accounts.owner.email)
 await (await import('./browser.mjs')).test(accounts,pw,org,change,id,poll.id,()=>ok(o.from('tasks').select('*').eq('organization_id',org)))
+await ok(o.rpc('decide_schedule_poll_candidate',{p_candidate_id:choice.id}))
+assert.equal(await remindApi(o,'member'),'not_pending')
+console.log('SCHED OK confirmed poll blocks stale API requests')
 }
 main().then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)})
