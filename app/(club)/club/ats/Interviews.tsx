@@ -120,15 +120,7 @@ export default function Interviews({org,apps}:{org:string;apps:Applicant[]}){
        <button type="button" className="underline font-medium" disabled={busy} onClick={()=>cancel(row)}>予定を取り消す</button>
       </div>
     })}
-    <h3 className="font-bold mt-5">合否通知（サイト内）</h3>
-    <p>選考を「内定・完了」または「お見送り」にした登録済みの応募者を表示します。</p>
-    {apps.filter(a=>a.user_id&&["accepted","rejected"].includes(a.status)).map(a=>{
-      const result=a.status==="accepted"?"合格":"お見送り";
-      return <div className="flex justify-between py-3" key={a.id}>
-       <span>{label(a)} ・ {a.id.slice(0,6)}</span>
-       <button disabled={busy} className="underline" onClick={()=>{if(confirm(label(a)+" さんへ「"+result+"」を通知しますか？"))void change("result",{app:a.id,result:a.status},"選考結果をサイト内で通知しました。")}}>{result}を通知</button>
-      </div>;
-    })}
+
    </>}
   </div>}
  </section>;

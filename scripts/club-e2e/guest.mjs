@@ -1,7 +1,7 @@
 import {launch} from './chrome.mjs'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-export async function guest(event,email,pw,roster){
+export async function guest(event,email,pw,roster,ownerEmail){
  const browser=await launch()
  try{
  const base='http://127.0.0.1:3123',url=base+'/events/'+event.id+'/reserve'
@@ -38,5 +38,32 @@ export async function guest(event,email,pw,roster){
  await page.getByRole('button',{name:'参加を予約する'}).waitFor()
  assert.equal((await roster()).length,0)
  console.log('PASS guest login return, reserve, reload, cancellation and roster')
+ await page.getByRole('button',{name:'参加を予約する'}).click()
+ await page.getByText('受付用QRを表示').click()
+ await page.getByRole('img',{name:'受付用QRコード'}).waitFor()
+ const [ticket]=await roster()
+ const key=Buffer.from(ticket.id.replaceAll('-',''),'hex').toString('base64url')
+ const scan=base+'/club/events?orgId='+event.organization_id+'&event='+event.id+'&b='+key
+ const desk=await browser.newPage({viewport:{width:390,height:844}})
+ desk.setDefaultTimeout(25000)
+ await desk.route('**/*',r=>[base,'http://127.0.0.1:54321'].includes(new URL(r.request().url()).origin)?r.continue():r.abort())
+ await desk.goto(base+'/login')
+ await desk.locator('input[type=email]').fill(ownerEmail)
+ await desk.locator('input[type=password]').fill(pw)
+ await desk.locator('button[type=submit]').click()
+ await desk.waitForURL('**/mypage**',{waitUntil:'domcontentloaded'})
+ await desk.goto(scan+'x')
+ await desk.getByText(/該当する予約がありません/).waitFor()
+ await desk.goto(scan)
+ const check=desk.getByRole('button',{name:'出席にする'})
+ await check.waitFor()
+ assert.equal((await roster())[0].attended,false)
+ await check.click()
+ await desk.getByText('受付済み',{exact:true}).waitFor()
+ await desk.reload()
+ await desk.getByText('受付済み',{exact:true}).waitFor()
+ assert.equal(await check.count(),0)
+ assert.equal((await roster())[0].attended,true)
+ console.log('CHECK guest ticket and manager attendance after reload')
  }finally{await browser.close()}
 }

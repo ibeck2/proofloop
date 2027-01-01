@@ -86,8 +86,9 @@ type OrgRow = {
   step_target_rates: Record<string, number> | null;
 };
 
-type ApplicationWithProfile = Applicant & { pl_revision: number };
-type ApplicationChange = Pick<Applicant, "status" | "current_step"> | { priority: string };
+type Review = { memo:string; lane:string|null; revision:number };
+type ApplicationWithProfile = Applicant & { pl_revision: number; review?:Review|null };
+type ApplicationChange = { priority: string };
 
 type LaneDef = { id: string; title: string };
 
@@ -100,6 +101,8 @@ function isAcceptedLikeStep(stepName: string): boolean {
 }
 
 function getLaneId(app: ApplicationWithProfile, _steps: SelectionFlowStep[]): string {
+  const lane=app.review?.lane;
+  if (lane) return ["new","hold","accepted","rejected","no_reply"].includes(lane) || _steps.some(s=>s.name===lane) ? lane : "new";
   if (app.status === "no_reply") return "no_reply";
   if (app.status === "accepted") return "accepted";
   if (app.status === "rejected") return "rejected";
@@ -118,16 +121,25 @@ function formatAppDate(iso: string | undefined): string {
   });
 }
 
-/** レーンID → DB更新用の status / current_step */
-function laneIdToPayload(laneId: string): { status: string; current_step: string } {
-  if (laneId === "accepted") return { status: "accepted", current_step: "内定・完了" };
-  if (laneId === "rejected") return { status: "rejected", current_step: "お見送り" };
-  if (laneId === "no_reply") return { status: "no_reply", current_step: "返信なし" };
-  if (laneId === "new") return { status: "active", current_step: "新規応募" };
-  return { status: "active", current_step: laneId };
+export default function ClubAtsPage() {
+  const {activeOrgId,actorId,access}=useClubOrganization();
+  if (!access?.recruit) return <p className="p-6">選考の閲覧権限を確認しています。</p>;
+  return <HiringBoard key={actorId+":"+activeOrgId}/>;
 }
 
-export default function ClubAtsPage() {
+function HiringBoard() {
+  const [list,setList]=useState(false);
+  const [filter,setFilter]=useState("");
+  const [draft,setDraft]=useState("");
+  const [original,setOriginal]=useState<Review|null>(null);
+  function openDetails(a:ApplicationWithProfile){
+    setOriginal(a.review??null);
+    setDraft(a.review?.memo??"");
+    setDetailId(a.id);
+  }
+  function closeDetails(){
+    if(draft===(original?.memo??"") || window.confirm("未保存の個人メモを破棄しますか？")) setDetailId(null);
+  }
   const {
     loading: ctxLoading,
     activeOrgId: orgId,
@@ -178,7 +190,7 @@ export default function ClubAtsPage() {
     const org = (rows as OrgRow[] | null)?.[0];
     if (org) {
       const flow = org.selection_flow && Array.isArray(org.selection_flow) ? org.selection_flow : [];
-      setSelectionFlow(flow);
+      setSelectionFlow(flow.filter(s=>!["保留","合格","不合格","お見送り","返信なし","新規応募","new","hold","accepted","rejected","no_reply"].includes(s.name)));
       setPlannedHireCount(org.planned_hire_count ?? "");
       setStepTargetRates(typeof org.step_target_rates === "object" && org.step_target_rates ? org.step_target_rates : {});
     }
@@ -198,7 +210,7 @@ export default function ClubAtsPage() {
     const outdated = () => request !== readVersion.current || deferLoad();
     const { data: appRows, error: appError } = await supabase
       .from("applications")
-      .select("id, user_id, organization_id, status, current_step, applicant_message, created_at, priority, manual_name, manual_university, source, is_chat_only, pl_revision")
+      .select("id, user_id, organization_id, status, current_step, applicant_message, created_at, priority, manual_name, manual_university, source, is_chat_only, pl_revision, review:club_application_reviews(lane,memo,revision)")
       .eq("organization_id", orgId)
       .neq("is_chat_only", true)
       .order("created_at", { ascending: false });
@@ -210,7 +222,7 @@ export default function ClubAtsPage() {
       return;
     }
 
-    const appList = (appRows ?? []) as Omit<ApplicationWithProfile, "profiles">[];
+    const appList = (appRows ?? []).map(row=>({...row, review:Array.isArray(row.review)?row.review[0]:row.review})) as Omit<ApplicationWithProfile, "profiles">[];
     const userIds = [...new Set(appList.map((a) => a.user_id).filter(Boolean))] as string[];
 
     if (userIds.length === 0) {
@@ -294,12 +306,13 @@ export default function ClubAtsPage() {
   const lanes: LaneDef[] = [
     { id: "new", title: "新規応募" },
     ...selectionFlow.filter((s) => !isAcceptedLikeStep(s.name)).map((s) => ({ id: s.name, title: s.name })),
-    { id: "accepted", title: "内定・完了" },
-    { id: "rejected", title: "お見送り" },
+    { id: "hold", title: "保留" },
+    { id: "accepted", title: "合格" },
+    { id: "rejected", title: "不合格" },
     { id: "no_reply", title: "返信なし" },
   ];
 
-  const totalValidApplicants = applications.filter((a) => a.status !== "rejected").length;
+  const totalValidApplicants = applications.filter((a) => getLaneId(a,selectionFlow) !== "rejected").length;
   const plannedNum = typeof plannedHireCount === "number" ? plannedHireCount : null;
   const overallTargetRatePct =
     totalValidApplicants > 0 && plannedNum !== null
@@ -408,7 +421,7 @@ export default function ClubAtsPage() {
     }
   };
 
-  // ステータス変更、ドラッグ、優先度変更の全経路で、表示していた版だけを更新する。
+  // 内部判定、ドラッグ、優先度変更の全経路で、表示していた版だけを更新する。
   const updateApplication = useCallback(async (
     app: ApplicationWithProfile,
     change: ApplicationChange,
@@ -456,16 +469,42 @@ export default function ClubAtsPage() {
     }
   }, [orgId, loadApplications]);
 
+  const saveReview=useCallback(async (app:ApplicationWithProfile,patch:{lane:string}|{memo:string})=>{
+    const {writes}=pending.current;
+    if (!orgId || app.organization_id!==orgId || writes.has(app.id)) return;
+    writes.add(app.id);
+    setUpdatingIds(new Set(writes));
+    const old=app.review;
+    try {
+      const table=supabase.from("club_application_reviews");
+      const query=old
+        ? table.update({...patch,revision:old.revision+1}).eq("application_id",app.id).eq("revision",old.revision)
+        : table.insert({...patch,application_id:app.id});
+      const {data,error}=await query.select("lane,memo,revision").single();
+      if(error||!data) throw new Error();
+      setApplications(rows=>rows.map(a=>a.id===app.id?{...a,review:data as Review}:a));
+      if("memo" in patch) setDetailId(null);
+      toast.success("memo" in patch?"個人メモを保存しました":"内部判定を保存しました");
+    } catch {
+      toast.error("保存できませんでした。権限や他の担当者による更新を確認し、詳細を開き直してください。");
+    } finally {
+      writes.delete(app.id);
+      setUpdatingIds(new Set(writes));
+      ++readVersion.current;
+      void loadApplications();
+    }
+  },[orgId,loadApplications]);
+
   const handleDragEnd = useCallback(
     ({ source, destination, draggableId }: DropResult) => {
       pending.current.dragging = false;
       if (destination && destination.droppableId !== source.droppableId) {
         const app = applications.find(a => a.id === draggableId);
-        if (app) void updateApplication(app, laneIdToPayload(destination.droppableId));
+        if (app) void saveReview(app,{lane:destination.droppableId});
       }
       if (pending.current.deferred) void loadApplications();
     },
-    [applications, loadApplications, updateApplication]
+    [applications, loadApplications, saveReview]
   );
 
   if (loading) {
@@ -519,14 +558,17 @@ export default function ClubAtsPage() {
         </div>
       </div>
 
-      {orgId && <Interviews key={orgId} org={orgId} apps={applications} />}
+      {orgId && <Interviews key={orgId} org={orgId} apps={applications.map(a=>{
+        const value=getLaneId(a,selectionFlow);
+        return {...a,status:["accepted","rejected"].includes(value)?value:"active",current_step:lanes.find(l=>l.id===value)?.title??a.current_step};
+      })} />}
       {/* ファネル分析ダッシュボード */}
       <div className="mb-6 rounded-xl border border-rule bg-paper p-5 shadow-sm">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-4">
           <div>
             <p className="text-xs font-medium text-graphite/70 uppercase tracking-wider">応募者総数（有効）</p>
             <p className="text-2xl font-bold text-ink mt-1 font-numeric tabular-nums">{totalValidApplicants} 名</p>
-            <p className="text-xs text-graphite/70 mt-0.5">お見送りを除く選考中＋内定</p>
+            <p className="text-xs text-graphite/70 mt-0.5">不合格を除く選考中・保留・合格</p>
           </div>
           <div>
             <p className="text-xs font-medium text-graphite/70 uppercase tracking-wider">計画入会人数</p>
@@ -645,7 +687,41 @@ export default function ClubAtsPage() {
         </div>
       </div>
 
-      {/* カンバンボード（DnD） */}
+      <section className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="flex rounded-lg border border-rule overflow-hidden">
+          {["カンバン","リスト"].map((label,i)=><button key={label} type="button" aria-pressed={list===!!i}
+            onClick={()=>setList(!!i)} className={"px-4 py-2 font-bold text-sm "+(list===!!i?"bg-ink text-paper":"bg-paper text-ink")}>{label}</button>)}
+        </div>
+        {list && <select className="border border-rule rounded-lg px-3 py-2 text-sm" aria-label="判定で絞り込む" value={filter} onChange={e=>setFilter(e.target.value)}>
+          <option value="">すべて（{applications.length}）</option>
+          {appsByLane.map(({lane,apps})=><option key={lane.id} value={lane.id}>{lane.title}（{apps.length}）</option>)}
+        </select>}
+        <p className="text-sm text-graphite">判定と個人メモは団体内で共有され、応募者には表示・通知されません。</p>
+      </section>
+      {list ? <div className="rounded-lg border border-rule overflow-hidden text-sm">
+        <div className="hidden md:grid grid-cols-[2fr_1fr_2fr] bg-mist p-3 gap-4 font-bold"><span>応募者・大学</span><span>内部判定</span><span>個人メモ</span></div>
+        {applications.filter(a=>!filter||getLaneId(a,selectionFlow)===filter).map(a=>{
+          const name=a.profiles?.display_name||a.manual_name||"名前未設定";
+          const value=getLaneId(a,selectionFlow);
+          return <div key={a.id} data-testid={"review-"+a.id} className="grid grid-cols-[1fr_auto] md:grid-cols-[2fr_1fr_2fr] gap-3 md:gap-4 items-center border-t border-rule p-3 bg-paper">
+            <button className="text-left min-w-0 break-all" onClick={()=>openDetails(a)}>
+              <strong>{name}</strong>{unreadApplicationIds.has(a.id)&&<span className="ml-2 text-xs text-seal">未読</span>}
+              <span className="block text-xs text-graphite">{a.profiles?.university||a.manual_university} · {formatAppDate(a.created_at)}</span>
+            </button>
+            <div className="min-w-0">
+              <div data-testid="verdict" aria-live="polite" className="sr-only"><span>{lanes.find(l=>l.id===value)?.title}</span></div>
+              <select aria-label={name+" の内部判定"} disabled={updatingIds.has(a.id)} value={value} onChange={e=>void saveReview(a,{lane:e.target.value})}
+                className={"border rounded-md text-sm font-bold p-2 w-full max-w-[10rem] "+(value==="hold"?"bg-amber-50 text-amber-900":value==="rejected"?"bg-red-50 text-red-900":value==="accepted"?"bg-emerald-50 text-emerald-900":"bg-paper")}>
+                {lanes.map(l=><option key={l.id} value={l.id}>{l.title}</option>)}
+              </select>
+            </div>
+            <button aria-label="個人メモ" className="col-span-2 md:col-span-1 text-left min-w-0 break-all" onClick={()=>openDetails(a)}>
+              <span className="line-clamp-2">{a.review?.memo||"＋ 個人メモ"}</span>
+            </button>
+          </div>;
+        })}
+        {!(filter?appsByLane.find(x=>x.lane.id===filter)?.apps.length:applications.length)&&<p className="p-6 text-center">該当する応募者はいません。</p>}
+      </div> :
       <div className="overflow-x-auto pb-4 -mx-2">
         <DragDropContext
           onBeforeCapture={() => { pending.current.dragging = true; }}
@@ -671,7 +747,7 @@ export default function ClubAtsPage() {
 
               return (
                 <div
-                  key={lane.id}
+                  key={lane.id} data-testid={"lane-"+lane.id}
                   className="w-[300px] flex-shrink-0 rounded-xl border border-rule bg-mist overflow-hidden flex flex-col"
                 >
                   <div
@@ -730,7 +806,7 @@ export default function ClubAtsPage() {
                             <Draggable key={app.id} draggableId={app.id} index={index} isDragDisabled={updatingIds.has(app.id)}>
                               {(draggableProvided, snapshot) => (
                                 <div
-                                  ref={draggableProvided.innerRef}
+                                  ref={draggableProvided.innerRef} data-testid={"card-"+app.id}
                                   {...draggableProvided.draggableProps}
                                   className={`rounded-lg border border-rule border-l-4 bg-paper transition-shadow flex ${
                                     isAccepted ? "border-l-ink" : ""
@@ -755,7 +831,7 @@ export default function ClubAtsPage() {
                                   </div>
                                   <div
                                     className="flex-1 min-w-0 p-3 pr-4 pt-3 cursor-pointer relative"
-                                    onClick={() => setDetailId(app.id)}
+                                    onClick={() => openDetails(app)}
                                   >
                                     <div className="absolute top-2 right-2 flex items-center gap-1.5">
                                       {unreadApplicationIds.has(app.id) && (
@@ -782,11 +858,12 @@ export default function ClubAtsPage() {
                                     <p className="text-xs text-graphite/70 mt-0.5">
                                       {displayMeta}
                                     </p>
+                                    <button className="text-xs text-left mt-2 text-ink line-clamp-2 break-all" type="button">{app.review?.memo||"＋ 個人メモ"}</button>
                                     <div className="mt-3 pt-3 border-t border-rule" onClick={(e) => e.stopPropagation()}>
                                       <label className="block text-xs font-medium text-graphite/70 mb-1">ステータス変更</label>
                                       <select
                                         value={getLaneId(app, selectionFlow)}
-                                        onChange={(e) => void updateApplication(app, laneIdToPayload(e.target.value))}
+                                        onChange={(e) => void saveReview(app,{lane:e.target.value})}
                                         disabled={updatingIds.has(app.id)}
                                         className="w-full text-sm border border-rule rounded-md px-2 py-1.5 bg-paper text-ink focus:ring-1 focus:ring-ink"
                                       >
@@ -815,7 +892,7 @@ export default function ClubAtsPage() {
             })}
           </div>
         </DragDropContext>
-      </div>
+      </div>}
 
       {/* 応募者詳細モーダル */}
       {detailApp && (
@@ -824,7 +901,7 @@ export default function ClubAtsPage() {
             role="presentation"
             aria-hidden
             className="fixed inset-0 z-[200] bg-black/50"
-            onClick={() => setDetailId(null)}
+            onClick={closeDetails}
           />
           <div
             role="dialog"
@@ -839,13 +916,20 @@ export default function ClubAtsPage() {
               <button
                 type="button"
                 aria-label="閉じる"
-                onClick={() => setDetailId(null)}
+                onClick={closeDetails}
                 className="p-2 rounded-lg text-graphite hover:bg-mist transition-colors"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
             <div className="px-6 py-4 overflow-y-auto flex-1 space-y-6">
+              <div className="p-3 rounded-lg bg-mist">
+                <label className="text-sm font-bold" htmlFor="private-note">個人メモ（採用担当者のみ）</label>
+                <p className="text-xs my-1">{detailApp.profiles?.display_name || detailApp.manual_name} さんのメモは応募者に送信されません。</p>
+                <textarea id="private-note" className="w-full border border-rule p-2 rounded bg-paper" rows={4} value={draft} maxLength={4000} onChange={e=>setDraft(e.target.value)}/>
+                <button type="button" disabled={updatingIds.has(detailApp.id)||draft===(original?.memo??"")} onClick={()=>void saveReview({...detailApp,review:original},{memo:draft})}
+                  className="bg-ink text-paper text-sm rounded px-4 py-2 disabled:opacity-50">メモを保存</button>
+              </div>
               {/* 優先度変更 */}
               <div>
                 <h4 className="text-sm font-bold text-ink mb-2">優先度</h4>

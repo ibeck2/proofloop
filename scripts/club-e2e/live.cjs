@@ -93,6 +93,34 @@ assert.equal((await roster(o)).length,0)
 pass('double guest reservation, roster isolation, cancel')
 const interviewTable='club_interviews'
 const manual=await ok(o.from('applications').insert({...rec,manual_name:'手入力候補',source:'LINE',status:'active',current_step:'新規応募'}).select('id').single())
+{
+ const table='club_application_reviews'
+ const read=c=>ok(c.from(table).select('*').eq('application_id',id))
+ const visible=async()=>JSON.stringify(await ok(s.from('applications').select('*').eq('id',id).single()))
+ const before=await visible()
+ const messages=async()=>JSON.stringify(await ok(s.from('application_messages').select('id,content').eq('application_id',id).order('id')))
+ const history=await messages()
+ const item={application_id:id,lane:'hold',memo:'内部テスト'}
+ for(const c of [s,m,guests.other]){
+   assert((await c.from(table).insert(item)).error)
+ }
+ await ok(guests.recruit.from(table).insert(item).select().single())
+ assert.equal((await read(o))[0].memo,item.memo)
+ for(const c of [s,m,guests.other]){
+   assert.equal((await read(c)).length,0)
+   assert.deepEqual(await ok(c.from(table).update({memo:'blocked'}).eq('application_id',id).select()),[])
+ }
+ let revision=1
+ for(const lane of ['accepted','rejected','new']){
+   await ok(o.from(table).update({lane,revision:revision+1}).eq('application_id',id).eq('revision',revision++).select().single())
+   assert.equal((await read(s)).length,0)
+   assert.equal(await visible(),before)
+   assert.equal(await messages(),history)
+ }
+ assert.deepEqual(await ok(o.from(table).update({memo:'stale'}).eq('application_id',id).eq('revision',1).select()),[])
+ await ok(o.from(table).insert({application_id:manual.id,memo:'手入力テスト'}))
+ console.log('CHECK private ATS permissions, concurrent edit, student record and messages unchanged')
+}
 const slot={...rec,application_id:id,interviewer_id:accounts.owner.id,venue:'会議室 A',starts_at:new Date(Date.now()+86400000).toISOString(),ends_at:new Date(Date.now()+88200000).toISOString()}
 const add=(actor,record)=>actor.from(interviewTable).insert(record).select().single()
 const visible=c=>ok(c.from(interviewTable).select('id').eq('organization_id',org))
@@ -100,7 +128,8 @@ const mine=c=>ok(c.rpc('my_interviews_v89',{p_application:id}))
 for(const c of [m,guests.other,guests.operator,f,s])assert.equal((await add(c,slot)).error?.code,'42501')
 assert((await add(o,{...slot,interviewer_id:accounts.other.id})).error)
 const conflict=await Promise.all([add(o,slot),add(guests.recruit,slot)])
-assert.equal(conflict.filter(r=>r.error?.code==='23P01').length,1)
+assert.equal(conflict.filter(r=>!r.error).length,1,JSON.stringify(conflict.map(r=>r.error?.code)))
+assert.equal(conflict.filter(r=>r.error?.code==='23P01').length,1,JSON.stringify(conflict.map(r=>r.error?.code)))
 const one=conflict.find(r=>!r.error).data
 assert.equal((await visible(guests.recruit)).length,1)
 for(const c of [m,guests.other,guests.operator,f,s])assert.equal((await visible(c)).length,0)
@@ -191,7 +220,7 @@ assert.equal((await ok(o.from('finance_transactions').select().eq('amount',800))
 assert((await board(m)).claims.some(v=>v.id===claim&&v.state==='paid'))
 pass('expense approval, one ledger posting despite parallel payment')
 
-await (await import('./guest.mjs')).guest(event,accounts.other.email,pw,()=>roster(o))
+await (await import('./guest.mjs')).guest(event,accounts.other.email,pw,()=>roster(o),accounts.owner.email)
 await (await import('./browser.mjs')).test(accounts,pw,org,change,id,poll.id)
 }
 main().then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)})
