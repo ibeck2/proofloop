@@ -132,6 +132,7 @@ type ScheduleNotificationBody = {
   pollTitle?: string;
   organizationName?: string;
   pollId?: string;
+  recipientId?: string;
 };
 
 export async function POST(request: Request) {
@@ -154,23 +155,6 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { ok: false, error: "セッションが無効です" },
         { status: 401 }
-      );
-    }
-
-    const apiKey = process.env.RESEND_API_KEY?.trim();
-    if (!apiKey) {
-      console.warn(
-        "[api/emails/schedule-notification] RESEND_API_KEY が未設定のためメール送信をスキップしました（開発環境のモック動作）"
-      );
-      return NextResponse.json(
-        {
-          ok: true,
-          emailSent: false,
-          skipped: true,
-          reason: "resend_api_key_missing",
-          message: "開発環境ではメール送信をスキップしました",
-        },
-        { status: 200 }
       );
     }
 
@@ -210,6 +194,50 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { ok: false, error: "送信先メールアドレス（email）が必要です" },
         { status: 400 }
+      );
+    }
+
+    if (type === "schedule_poll_reminder") {
+      const denied = () => NextResponse.json({ok:false,error:"送信対象を確認できません。"},{status:403});
+      const skip = () => NextResponse.json({ok:true,emailSent:false,skipped:true,reason:"not_pending"});
+      const recipientId=b.recipientId;
+      if (!recipientId || !pollId || recipientId===user.id) return denied();
+      const {data:poll}=await supabase.from("schedule_polls")
+        .select("organization_id,created_by").eq("id",pollId).single();
+      if(!poll) return denied();
+      const org=poll.organization_id;
+      const [members,profile,dates,prefs]=await Promise.all([
+        supabase.from("organization_members").select("user_id,role").eq("organization_id",org).in("user_id",[user.id,recipientId]),
+        supabase.from("profiles").select("email").eq("id",recipientId).single(),
+        supabase.from("schedule_poll_candidates").select("id,is_decided").eq("poll_id",pollId),
+        supabase.rpc("is_notification_enabled",{p_user_id:recipientId,p_notification_type:type,p_organization_id:org})
+      ]);
+      const actor=members.data?.find(m=>m.user_id===user.id);
+      if(!actor || (poll.created_by!==user.id && !["owner","admin"].includes(actor.role))
+        || !members.data?.some(m=>m.user_id===recipientId) || profile.data?.email?.trim()!==email) return denied();
+      if(prefs.error || dates.error || !dates.data?.length) return denied();
+      if(prefs.data===false || dates.data.some(c=>c.is_decided)) return skip();
+      const ids=dates.data.map(c=>c.id);
+      const {data:answers,error}=await supabase.from("schedule_poll_responses")
+        .select("candidate_id").eq("user_id",recipientId).in("candidate_id",ids);
+      if(error || !answers) return denied();
+      if(ids.every(id=>answers.some(a=>a.candidate_id===id))) return skip();
+    }
+
+    const apiKey = process.env.RESEND_API_KEY?.trim();
+    if (!apiKey) {
+      console.warn(
+        "[api/emails/schedule-notification] RESEND_API_KEY が未設定のためメール送信をスキップしました（開発環境のモック動作）"
+      );
+      return NextResponse.json(
+        {
+          ok: true,
+          emailSent: false,
+          skipped: true,
+          reason: "resend_api_key_missing",
+          message: "開発環境ではメール送信をスキップしました",
+        },
+        { status: 200 }
       );
     }
 

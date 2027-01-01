@@ -42,6 +42,7 @@ export async function schedule(o,m,accounts,go,click){
    await member(m).getByText('既読・未回答',{exact:true}).waitFor()
    assert.equal(await rows(m).count(),3)
    assert.equal(await m.getByRole('button',{name:'この候補に決定'}).count(),0)
+   assert.equal(await emailButton(m).count(),0)
  })
  await test('mobile partial then complete and amend',async()=>{
    await response(m,0,'△','○0 / △1 / ×0')
@@ -58,6 +59,7 @@ export async function schedule(o,m,accounts,go,click){
    await wait(()=>emailButton(o).isEnabled())
    const sent=mail.filter(([t])=>t==='schedule_poll_reminder')
    console.log('SCHED reminder recipients',JSON.stringify(sent))
+   assert.equal(sent.length,8)
    assert(sent.every(([,k,s])=>k!=='member'&&k!=='owner'&&s===200))
  })
  await test('tally, site reminder, same-day suppression',async()=>{
@@ -109,7 +111,7 @@ export async function schedule(o,m,accounts,go,click){
    await action(o,'参加者リスト')
    await article(o).getByText('予約 0人 ・ 出席 0人').waitFor()
    await click(m,'参加を予約する');await m.getByText('予約を取り消す',{exact:true}).waitFor()
-   await m.reload();await m.getByRole('img',{name:'受付用QRコード'}).waitFor()
+   await m.reload();await click(m,'受付用QRを表示');await m.getByRole('img',{name:'受付用QRコード'}).waitFor()
    await o.reload();await action(o,'参加者リスト')
    const box=article(o).getByRole('checkbox',{name:/QA member/})
    for(const n of [1,0,1]){

@@ -1,4 +1,5 @@
 "use client";
+import { useClubSync } from "@/lib/clubSync";
 import {clubOp} from "@/lib/clubOps";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -141,6 +142,8 @@ export default function ClubSchedulePollDetailPage() {
     }
   }, [pollId]);
 
+  useClubSync(poll?.organization_id, "schedule", loadAll);
+
   // 詳細ページを開いた時点で既読を記録してからデータを読み込む（初回のみ、SET句が
   // 無いのでUPDATE権限は不要）。既読upsertとloadAll（既読状態の表示元）が別々の
   // useEffectで非同期に競走すると、upsertのcommit前にloadAllの読み取りが先に
@@ -194,14 +197,16 @@ export default function ClubSchedulePollDetailPage() {
 
   const reminderTargets = useMemo(
     () =>
-      reminderTargetUserIds(memberStatuses.map((m) => ({ userId: m.user_id, status: m.status }))),
-    [memberStatuses]
+      reminderTargetUserIds(memberStatuses.filter(m=>m.user_id!==userId).map((m) => ({ userId: m.user_id, status: m.status }))),
+    [memberStatuses,userId]
   );
 
   // activeRoleはcontext（activeOrgId）に紐づくため、pollの実際の団体での自分の役割を
   // メンバー一覧（pollOrgIdでフェッチ済み）から直接引く。
   const ownRole = userId ? members.find((m) => m.user_id === userId)?.role : undefined;
   const canDecide = ownRole === "owner" || ownRole === "admin" || poll?.created_by === userId;
+
+  const canRemind = canDecide && !!userId && candidates.length>0 && !candidates.some(c=>c.is_decided);
 
   const handleRespond = async (candidateId: string, response: "yes" | "maybe" | "no") => {
     setSavingCandidateId(candidateId);
@@ -248,7 +253,7 @@ export default function ClubSchedulePollDetailPage() {
   }
   const handleRemind = async () => {
     const pollOrgId = poll?.organization_id ?? null;
-    if (!pollOrgId || !userId || !poll) return;
+    if (!pollOrgId || !userId || !poll || !canRemind || remindSending) return;
     setRemindSending(true);
     setErrorMessage(null);
     try {
@@ -258,7 +263,18 @@ export default function ClubSchedulePollDetailPage() {
       const actorName =
         members.find((m) => m.user_id === userId)?.name || "運営メンバー";
 
+      // The open tab may predate other members' responses.
+      const {data:dates,error:dateError}=await supabase.from("schedule_poll_candidates")
+        .select("id,is_decided").eq("poll_id",pollId);
+      if(dateError || !dates?.length) throw new Error("候補日時を確認できません。");
+      if(dates.some(c=>c.is_decided)){await loadAll();return;}
+      const ids=dates.map(c=>c.id);
+      const {data:answers,error:answerError}=await supabase.from("schedule_poll_responses")
+        .select("candidate_id,user_id").in("candidate_id",ids);
+      if(answerError || !answers) throw new Error("回答状況を確認できません。");
+      let failed=0;
       for (const recipientId of reminderTargets) {
+        if(recipientId===userId || ids.every(id=>answers.some(a=>a.candidate_id===id && a.user_id===recipientId))) continue;
         const recipient = members.find((m) => m.user_id === recipientId);
         if (!recipient?.email) continue;
 
@@ -276,14 +292,14 @@ export default function ClubSchedulePollDetailPage() {
           continue;
         }
 
-        await fetch("/api/emails/schedule-notification", {
+        const result=await fetch("/api/emails/schedule-notification", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Authorization: session?.access_token ? `Bearer ${session.access_token}` : "",
           },
           body: JSON.stringify({
-            type: "schedule_poll_reminder",
+            type: "schedule_poll_reminder", recipientId,
             email: recipient.email,
             recipientName: recipient.name,
             actorName,
@@ -292,7 +308,11 @@ export default function ClubSchedulePollDetailPage() {
             pollId,
           }),
         });
+        const outcome=await result.json();
+        if(!result.ok || !outcome.ok || (!outcome.emailSent && !outcome.skipped)) failed++;
       }
+      await loadAll();
+      if(failed) setErrorMessage(failed+"件のリマインドを送信できませんでした。");
     } catch (err) {
       console.error("reminder send error:", err);
       setErrorMessage("リマインドの送信に失敗しました。");
@@ -402,11 +422,11 @@ export default function ClubSchedulePollDetailPage() {
         </table>
       </div>
 
-      {canDecide&&!candidates.some(c=>c.is_decided)&&<button className="underline font-bold mb-3" disabled={remindSending||!reminderTargets.length} onClick={remindHere}>未回答者にサイト内で通知</button>}
+      {canRemind&&<button className="underline font-bold mb-3" disabled={remindSending||!reminderTargets.length} onClick={remindHere}>未回答者にサイト内で通知</button>}
       <p role="status">{sent}</p>
       <div className="mb-4 flex flex-wrap items-center justify-between">
         <h3 className="text-lg font-bold text-ink">回答状況（{members.length}人中）</h3>
-        <Button
+        {canRemind && <Button
           variant="outlineMuted"
           size="sm"
           disabled={reminderTargets.length === 0 || remindSending}
@@ -415,7 +435,7 @@ export default function ClubSchedulePollDetailPage() {
           {remindSending
             ? "送信中..."
             : `未回答者にリマインドを送る（${reminderTargets.length}人）`}
-        </Button>
+        </Button>}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm border-collapse">
