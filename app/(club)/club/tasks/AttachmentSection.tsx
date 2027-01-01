@@ -53,7 +53,9 @@ export default function AttachmentSection({
     e.target.value = "";
     if (!file || uploading || readOnly) return;
     setUploading(true);
-    const path = `${organizationId}/${taskId}/${Date.now()}_${file.name}`;
+    // Storage keys accept a limited alphabet. Keep the original name only in file_name.
+    const suffix = file.name.match(/\.[a-zA-Z0-9]{1,16}$/)?.[0] ?? "";
+    const path = `${organizationId}/${taskId}/${crypto.randomUUID()}${suffix}`;
     const { error: upErr } = await supabase.storage
       .from("task-attachments")
       .upload(path, file);

@@ -82,6 +82,10 @@ for(let c of [guests.operator,guests.other]){
 assert.equal(await sync(c),null);assert.equal((await ledger(c)).length,0)
 assert.equal((await ok(c.from('organization_members').select('id').eq('organization_id',org))).length,0)
 }
+assert.deepEqual(await ok(guests.other.from('tasks').select('id').eq('id',task.id)),[])
+assert.deepEqual(await ok(guests.other.from('tasks').update({title:'blocked'}).eq('id',task.id).select('id')),[])
+assert((await m.rpc('archive_organization_tasks',{p_organization_id:org,p_archive_label:'blocked'})).error)
+console.log('TASK OK other club cannot read or edit, member cannot archive')
 pass('delegated roles, finance + recruit, other club and platform admin isolated')
 const event=await ok(guests.posts.from('events').insert({...rec,title:'新歓',guest_booking_open:true,event_date:new Date(Date.now()+86400000).toISOString()}).select().single())
 const reserve=()=>ok(guests.other.rpc('pl_guest_change_v87',{p_event:event.id,p_revision:event.pl_revision,p_booking:null,p_action:'reserve'}))
