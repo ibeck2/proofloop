@@ -247,7 +247,14 @@ assert.equal(await remindApi(o,'student'),'not_pending')
 assert.equal(await remindApi(o,'member'),'resend_api_key_missing')
 console.log('SCHED OK reminder API checks member, sender, outsider and completed response')
 await (await import('./guest.mjs')).guest(event,accounts.other.email,pw,()=>roster(o),accounts.owner.email)
-await (await import('./browser.mjs')).test(accounts,pw,org,change,id,poll.id,()=>ok(o.from('tasks').select('*').eq('organization_id',org)))
+async function postToSecondClub(){
+ const {token}=await ok(guests.other.from('club_invitations').insert({
+   organization_id:org2,email:accounts.member.email,role:'member',invited_by:accounts.other.id
+ }).select('token').single())
+ assert((await ok(m.rpc('accept_organization_invitation',{p_token:token}))).ok)
+ await ok(guests.other.rpc('club_ops_v90',{org:org2,op:'post',x:{body:'別団体の集合場所'}}))
+}
+await (await import('./browser.mjs')).test(accounts,pw,org,change,id,poll.id,()=>ok(o.from('tasks').select('*').eq('organization_id',org)),postToSecondClub)
 await ok(o.rpc('decide_schedule_poll_candidate',{p_candidate_id:choice.id}))
 assert.equal(await remindApi(o,'member'),'not_pending')
 console.log('SCHED OK confirmed poll blocks stale API requests')
