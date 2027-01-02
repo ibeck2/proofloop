@@ -19,7 +19,7 @@ export async function test(accounts,pw,org,change,applicationId,pollId,inspect,p
  return p}
  const go=(p,path)=>p.goto(base+'/club/'+path+'?orgId='+org,{waitUntil:'domcontentloaded'}),click=(p,name)=>p.getByRole('button',{name,exact:true}).first().click()
  try{
- let [o,m,f]=await Promise.all(['owner','member','finance'].map(login))
+ let [o,m,f]=await Promise.all(['owner','member','finance'].map(k=>login(k)))
  await Promise.all([go(o,'tasks'),go(m,'tasks'),go(f,'finance/report')])
  await f.getByText('Excelで出力').first().waitFor()
  let dl=f.waitForEvent('download');await click(f,'Excelで出力');assert((await dl).suggestedFilename().endsWith('.xlsx'))
