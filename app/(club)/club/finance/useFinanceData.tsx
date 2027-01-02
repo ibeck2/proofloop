@@ -98,7 +98,11 @@ export function useFinanceData(orgId: string | null, page: Page) {
 
 export function reportWriteError(error: unknown) {
   const e = error as { code?: string; message?: string } | null;
-  if (e?.message === "finance_conflict" || e?.code === "23505" || e?.code === "PGRST116") {
+  if (e?.message === "finance_paid_locked") {
+    toast.error("精算済みの立替の金額・収支区分・所属団体・会計期間は変更できません。");
+  } else if (e?.message === "finance_outside_period") {
+    toast.error("会計期間内の日付を入力してください。");
+  } else if (e?.message === "finance_conflict" || e?.code === "23505" || e?.code === "PGRST116") {
     toast.error("他の担当者による変更や重複があります。最新の内容を確認してください。");
   } else if (e?.message === "fee_category_missing") {
     toast.error("「支払手数料」の費目がないため、取引は保存していません。会計設定を確認してください。");

@@ -124,6 +124,7 @@ export async function test(accounts,pw,org,change,applicationId,pollId,inspect){
  await click(m,'確認しました')
  await m.getByText('未確認の連絡はありません。').waitFor()
  await (await import('./schedule.mjs')).schedule(o,m,accounts,go,click)
+ await (await import('./finance.mjs')).finance(o,m,f,go,click,change)
  assert.deepEqual(errors,[])
  }finally{await b.close()}
 }
