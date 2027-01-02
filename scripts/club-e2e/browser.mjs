@@ -1,9 +1,9 @@
 import {launch} from './chrome.mjs'
 import assert from 'node:assert/strict'
 const base='http://127.0.0.1:3123'
-export async function test(accounts,pw,org,change,applicationId,pollId,inspect){
+export async function test(accounts,pw,org,change,applicationId,pollId,inspect,postToSecondClub){
  const b=await launch(),errors=[]
- async function login(k){
+ async function login(k,repeat=false){
  let ctx=await b.newContext({viewport:k==='member'?{width:390,height:844}:{width:1440,height:900}})
  let p=await ctx.newPage()
  p.setDefaultTimeout(25000)
@@ -15,11 +15,11 @@ export async function test(accounts,pw,org,change,applicationId,pollId,inspect){
  await p.locator('input[type=password]').fill(pw)
  await p.locator('button[type=submit]').click()
  await p.waitForURL('**/mypage**',{waitUntil:'domcontentloaded'})
- console.log('PASS Chrome login',k)
+ if(!repeat)console.log('PASS Chrome login',k)
  return p}
  const go=(p,path)=>p.goto(base+'/club/'+path+'?orgId='+org,{waitUntil:'domcontentloaded'}),click=(p,name)=>p.getByRole('button',{name,exact:true}).first().click()
  try{
- let [o,m,f]=await Promise.all(['owner','member','finance'].map(login))
+ let [o,m,f]=await Promise.all(['owner','member','finance'].map(k=>login(k)))
  await Promise.all([go(o,'tasks'),go(m,'tasks'),go(f,'finance/report')])
  await f.getByText('Excelで出力').first().waitFor()
  let dl=f.waitForEvent('download');await click(f,'Excelで出力');assert((await dl).suggestedFilename().endsWith('.xlsx'))
@@ -125,6 +125,48 @@ export async function test(accounts,pw,org,change,applicationId,pollId,inspect){
  await m.getByText('未確認の連絡はありません。').waitFor()
  await (await import('./schedule.mjs')).schedule(o,m,accounts,go,click)
  await (await import('./finance.mjs')).finance(o,m,f,go,click,change)
+ await postToSecondClub()
+ await go(o,'dashboard')
+ const msg='練習会場は第二体育館'
+ await o.getByLabel('重要連絡',{exact:true}).fill(msg)
+ o.once('dialog',d=>d.accept())
+ await click(o,'重要連絡を送る')
+ await o.waitForFunction(()=>document.querySelector('textarea[aria-label="重要連絡"]')?.value==='')
+ const phone=await login('member',true)
+ const top=p=>p.getByRole('region',{name:'重要連絡',exact:true})
+ const checkTop=async p=>{
+   await p.getByRole('region',{name:'アカウント'}).waitFor()
+   await top(p).getByText(msg,{exact:true}).waitFor({timeout:10000})
+   assert(await top(p).evaluate(el=>el===el.closest('main').querySelector('section')))
+   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ }
+ await checkTop(phone)
+ await phone.reload()
+ await checkTop(phone)
+ await top(phone).getByText('QA団体',{exact:true}).first().waitFor()
+ await top(phone).getByText('別団体',{exact:true}).waitFor()
+ const second='別団体の集合場所'
+ await top(phone).getByText(second).waitFor()
+ console.log('HOME OK login, first section, reload and multiple clubs')
+ await f.goto(base+'/mypage')
+ await checkTop(f)
+ assert.equal(await top(f).getByText(second).count(),0)
+ const confirm=async text=>{
+   await click(top(phone).getByRole('article').filter({hasText:text}),'確認しました')
+   await top(phone).getByText(text).waitFor({state:'hidden'})
+ }
+ await confirm(msg)
+ await phone.reload()
+ await top(phone).getByText(second).waitFor()
+ assert.equal(await top(phone).getByText(msg).count(),0)
+ await f.reload();await checkTop(f)
+ await confirm(second)
+ await top(phone).waitFor({state:'hidden'})
+ await go(phone,'dashboard')
+ await phone.getByText('未確認の連絡はありません。').waitFor()
+ await phone.getByText('確認済み・送信先の確認状況').click()
+ await phone.getByText(msg,{exact:true}).waitFor()
+ console.log('HOME OK desktop, recipient isolation, acknowledgement, empty and history')
  assert.deepEqual(errors,[])
  }finally{await b.close()}
 }

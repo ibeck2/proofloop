@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Bell, Bookmark, CalendarDays, ChevronRight, ClipboardList, FileCheck2, FileText, Flag, KeyRound, LayoutDashboard, LogOut, Mail, Pencil, RefreshCw, Search, ShieldCheck, Star, Users, Briefcase, type LucideIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import ImportantNotices from "./ImportantNotices";
 import MyEventBookings from "./MyEventBookings";
 import { getHome, type Home } from "@/lib/mypage/home";
 
@@ -138,6 +139,7 @@ export default function HomePage(){
     <div className="flex justify-between items-center gap-2"><h1 className="text-ink text-2xl font-bold">マイページ</h1>
       <button className="text-graphite/80 font-medium text-xs flex items-center gap-2 px-2 py-2 hover:text-ink" onClick={()=>window.location.reload()} disabled={busy}><RefreshCw aria-hidden size={15} className={busy?"animate-spin":""}/>{busy?"更新中":"更新"}</button>
     </div>
+    {clubs?.length ? <ImportantNotices key={screen.id} clubs={clubs}/> : null}
     <section aria-label="アカウント" className={panel+" flex items-center justify-between gap-4 flex-wrap px-4 sm:px-5 py-4"}>
       <div className="flex items-center gap-3 min-w-0">
         <span className="grid place-items-center bg-mist rounded-full text-ink font-bold w-11 h-11 text-lg shrink-0" aria-hidden>{Array.from(String(display))[0]}</span>
