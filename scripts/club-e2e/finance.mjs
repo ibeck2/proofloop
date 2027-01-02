@@ -41,7 +41,7 @@ export async function finance(o,m,f,go,click,change){
    }
    const project=o.getByPlaceholder('新しい事業タグ名')
    await project.fill('春の新歓');await click(o.locator('section').filter({has:project}),'追加')
-   await exact(o,'春の新歓').waitFor()
+   await o.getByText(/^春の新歓/).first().waitFor()
    const opening=o.locator('input[type=number]').first()
    await opening.fill('5000');await click(o,'保存')
    await exact(o,'会計期間を更新しました').waitFor()

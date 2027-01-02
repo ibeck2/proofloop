@@ -226,6 +226,9 @@ const pay=()=>cmd(f,'pay',{id:claim,category:cat.id})
 assert.equal((await Promise.all([pay(),pay()])).filter(r=>!r.error).length,1)
 assert.equal((await ok(o.from('finance_transactions').select().eq('amount',800))).length,1)
 assert((await board(m)).claims.some(v=>v.id===claim&&v.state==='paid'))
+const posted=await ok(o.from('finance_transactions').select('id').eq('amount',800).single())
+assert.equal((await o.from('finance_transactions').update({amount:801}).eq('id',posted.id)).error?.message,'finance_paid_locked')
+assert.equal((await o.from('finance_transactions').update({occurred_on:'2025-12-31'}).eq('id',txn.id)).error?.message,'finance_outside_period')
 pass('expense approval, one ledger posting despite parallel payment')
 
 // Local API only. No mail provider key in this isolated runner.

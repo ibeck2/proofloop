@@ -63,6 +63,10 @@ export default function FinanceOverviewContent() {
 
   const handleSubmit = async ({ values, file }: TxnSubmit) => {
     if (!orgId || !draft || !canManage || stale || failed || busy.current) return;
+    if (!period || values.occurred_on < period.starts_on || values.occurred_on > period.ends_on) {
+      toast.error("会計期間内の日付を入力してください。");
+      return;
+    }
     const amount = Number(values.amount);
     const fee = values.kind === "expense" ? Number(values.fee) : 0;
     if (!values.category_id || [amount, fee].some(n => !Number.isInteger(n) || n < 0 || n > 2147483647)) {
